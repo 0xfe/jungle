@@ -1,4 +1,4 @@
-/** Rebuild the optional M2 field recordings from the retained CC0 MP3s, offline.
+/** Rebuild the optional field recordings from the retained CC0 MP3s, offline.
  * Run from the repository root with FFmpeg 9.0 on PATH or set FFMPEG to the binary.
  */
 import { execFileSync } from 'node:child_process';

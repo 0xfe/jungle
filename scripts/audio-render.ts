@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BED_KINDS, BIRD_KINDS, decodePcmWav, SOUND_KINDS, synthesize,
   type SoundBuffer, type SoundFrame, type SoundScene } from '../src/audio';
-import { birdTake, loopPhase, streamRate, type FieldBank } from '../src/audio/field';
+import { CALL_TAKES, DRIP_TAKES, eventTake, loopPhase, streamRate, STREAM_TAKES, type FieldBank } from '../src/audio/field';
 import { ANIMAL_HITS, PATTER, synthesizeStudy } from '../src/audio/study';
 import { impactTuning } from '../src/audio/study-mix';
 import { CONFIG } from '../src/config';
@@ -22,14 +22,16 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
     bank.set('elephant', decodePcmWav(readFileSync('public/assets/audio/elephant-trumpet.wav')));
     bank.set('tiger', decodePcmWav(readFileSync('public/assets/audio/tiger-roar.wav')));
     if (field.forest && sounds.leaves.enabled) bank.set('leaves', field.forest);
-    for (const key of ['bird1', 'bird2', 'bird3'] as const) {
-      if (field[key] && sounds.bird.enabled) bank.set(key, field[key]);
+    for (const kind of ['bird', 'gull'] as const) {
+      if (!sounds[kind].enabled) continue;
+      for (const key of CALL_TAKES[kind]) if (field[key]) bank.set(key, field[key]);
     }
     if (study || spatial) {
       for (const kind of ['stream', 'gust', 'drip'] as const) {
         const take = kind === 'gust' ? undefined : field[kind];
         bank.set(kind, take ?? synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
       }
+      for (const key of [...STREAM_TAKES, ...DRIP_TAKES]) if (field[key]) bank.set(key, field[key]);
       for (const kind of PATTER) bank.set(kind, synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
       if (spatial) for (const kind of ANIMAL_HITS) bank.set(kind, synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
     }
@@ -108,7 +110,8 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
         kind === 'hover' ? frame.hoverPan ?? 0 : 0, sounds[kind].speed);
     }
     frame.spatial?.streams.forEach((s, i) => {
-      if (sounds.water.enabled) addSound('stream', time, s.gain * frame.master * sounds.water.gain,
+      const clip = STREAM_TAKES[i]!;
+      if (sounds.water.enabled) addSound(bank.has(clip) ? clip : 'stream', time, s.gain * frame.master * sounds.water.gain,
         s.pan, streamRate(i) * sounds.water.speed, String(i));
     });
     if (frame.study) {
@@ -119,7 +122,7 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
     }
     for (const event of [...(frame.study?.drips ?? []), ...frame.events]) {
       const { kind, gain, pan, rate } = event;
-      const take = kind === 'bird' ? birdTake(event.take) : undefined;
+      const take = eventTake(event);
       const clip = take && bank.has(take) ? take : kind;
       const contact = 'material' in event ? { id: event.id, impactTime: event.time, material: event.material } : {};
       const tuning = 'material' in event ? impactTuning(event.kind, sounds) : sounds[event.kind];

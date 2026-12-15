@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Soundscape, synthesize, type SoundScene } from '../src/audio';
-import { FIELD_KINDS, loadFieldBank, loopPhase } from '../src/audio/field';
+import { FIELD_KINDS, loadFieldBank, loopPhase, STREAM_TAKES } from '../src/audio/field';
+import { createPreview } from '../scripts/audio-render';
 import { CONFIG } from '../src/config';
 import { InfiniteWorld } from '../src/jungle/infinite';
 import { foliageCover, jungleSound } from '../src/jungle/sound';
@@ -70,6 +71,14 @@ test('field samples match retained hashes, loop joins are gentle and missing tak
   }
   const bank = await loadFieldBank(async key => read(key));
   assert.equal(Object.keys(bank).length, FIELD_KINDS.length);
+  assert.deepEqual(metadata.files.map((f: { output: string }) => f.output).sort(), FIELD_KINDS.map(k => k + '.wav').sort());
+  assert.equal(new Set(FIELD_KINDS.map(k => hash('public/assets/audio/forest/' + k + '.wav'))).size, FIELD_KINDS.length);
+  const bytes = Object.values(bank).flatMap(pcm => pcm.channels).reduce((n, ch) => n + ch.byteLength, 0);
+  assert.ok(bytes < 6 * 1024 * 1024);
+  for (const pcm of Object.values(bank)) for (const samples of pcm.channels) {
+    assert.ok(samples.every(v => Math.abs(v) <= .75));
+    assert.ok(samples.some(v => Math.abs(v) > .05));
+  }
   const clips = [...Object.values(bank), synthesize('insects', 24000, 123, {}, true)];
   for (const clip of clips) for (const samples of clip.channels) {
     if (clip.loop) {
@@ -85,10 +94,10 @@ test('field samples match retained hashes, loop joins are gentle and missing tak
     if (name === 'stream') return new Uint8Array(0);
     return read(name);
   });
-  assert.deepEqual(Object.keys(partial).sort(), ['bird2', 'bird3', 'drip', 'forest']);
+  assert.deepEqual(Object.keys(partial).sort(), FIELD_KINDS.filter(k => k !== 'stream' && k !== 'bird1').sort());
 });
 
-test('browser shares stream PCM across three voices, uses a fallback whistle and skips suspended calls', async () => {
+test('browser starts distinct current loops, uses a fallback whistle and skips suspended calls', async () => {
   const { WebAudioSink } = await import('../src/audio/web-audio');
   const field = await loadFieldBank(async key => read(key));
   delete field.bird1;
@@ -118,9 +127,10 @@ test('browser shares stream PCM across three voices, uses a fallback whistle and
   context.state = 'suspended';
   sink.apply(frame);
   assert.equal(sink.voiceCount, 0);
-  assert.equal(sink.bytes - before, field.stream!.channels[0]!.byteLength);
+  assert.equal(sink.bytes - before, STREAM_TAKES.reduce((n, k) => n + field[k]!.channels[0]!.byteLength, 0));
   const current = starts.slice(-3);
-  assert.ok(current.every(s => s.duration === 9.71 && s.loop));
+  assert.ok(current.every(s => s.loop));
+  assert.deepEqual(current.map(s => s.duration), [9.71, 8.51, 7.93]);
   assert.equal(new Set(current.map(s => s.offset)).size, 3);
   context.state = 'running';
   sink.apply({ ...frame, events: [] });
@@ -130,4 +140,27 @@ test('browser shares stream PCM across three voices, uses a fallback whistle and
   assert.deepEqual(starts.slice(-2).map(s => s.duration), [1.25, 1.49]);
   sink.dispose();
   assert.equal(sink.bytes, 0);
+
+  // Omit one take of each type. The other slots must still play their own recording.
+  delete field.stream2;
+  delete field.gull2;
+  delete field.drip2;
+  const partial = new WebAudioSink(() => context as unknown as AudioContext, { field });
+  await partial.enable();
+  const preview = createPreview(1, true, true, field);
+  frame.study = { stream: 0, streamPan: 0, gust: 0, gustPan: 0, drips: [1, 2].map(take => ({
+    kind: 'drip', take, id: String(take), material: 'water', time: 0, gain: .2, pan: .2, rate: 1,
+  })) };
+  frame.events = [1, 2].map(take => ({ kind: 'gull', take, gain: .2, pan: -.2, rate: 1 }));
+  const offset = starts.length;
+  partial.apply(frame);
+  preview.mixFrame(scene, frame, 0);
+  assert.deepEqual(starts.slice(offset, offset + 3).map(s => s.duration), [9.71, 9.71, 7.93]);
+  const events = preview.events.filter(e => e.played);
+  assert.deepEqual(events.map(e => e.clip), ['drip', 'drip3', 'gull', 'gull3']);
+  assert.deepEqual(starts.slice(offset).filter(s => !s.loop).map(s => s.duration), events.map(({ clip }) => {
+    const pcm = preview.bank.get(clip)!;
+    return pcm.channels[0]!.length / pcm.sampleRate;
+  }));
+  partial.dispose();
 });

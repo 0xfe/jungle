@@ -2,7 +2,16 @@
 import { decodePcmWav } from './pcm';
 import type { SoundBuffer } from './synthesis';
 
-export const FIELD_KINDS = ['forest', 'stream', 'drip', 'bird1', 'bird2', 'bird3'] as const;
+/** A current slot keeps its own running loop even while its reach fades out. */
+export const STREAM_TAKES = ['stream', 'stream2', 'stream3'] as const;
+/** Keep the base drip available to callers that omit a take or ship just one recording. */
+export const DRIP_TAKES = ['drip', 'drip2', 'drip3'] as const;
+/** Only the spatial planner requests recorded bird phrases. */
+export const CALL_TAKES = {
+  bird: ['bird1', 'bird2', 'bird3'],
+  gull: ['gull1', 'gull2', 'gull3'],
+} as const;
+export const FIELD_KINDS = ['forest', ...STREAM_TAKES, ...DRIP_TAKES, ...CALL_TAKES.bird, ...CALL_TAKES.gull] as const;
 export type FieldKind = typeof FIELD_KINDS[number];
 export type FieldBank = Partial<Record<FieldKind, SoundBuffer>>;
 
@@ -15,7 +24,7 @@ export async function loadFieldBank(read: (kind: FieldKind) => Promise<Uint8Arra
       if (bytes.length > 2_000_000) return;
       const pcm = decodePcmWav(bytes);
       const duration = pcm.channels[0]!.length / pcm.sampleRate;
-      pcm.loop = kind === 'forest' || kind === 'stream';
+      pcm.loop = kind === 'forest' || STREAM_TAKES.some(name => name === kind);
       if (pcm.sampleRate !== 24000 || pcm.channels.length !== (kind === 'forest' ? 2 : 1)) return;
       if (duration < (pcm.loop ? 2 : .03) || duration > (pcm.loop ? 18 : 4)) return;
       bank[kind] = pcm;
@@ -38,7 +47,15 @@ export function streamRate(slot: number): number {
   return [1, .936, 1.047][slot]!;
 }
 
-/** A missing take uses the ordinary tuned whistle. */
-export function birdTake(take: number | undefined): FieldKind | undefined {
-  return (['bird1', 'bird2', 'bird3'] as const)[take ?? -1];
+/** Pick from the other takes using a supplied uniform draw in [0, 1). */
+export function nextTake(takes: readonly FieldKind[], previous: number | undefined, draw: number): number {
+  if (previous === undefined) return Math.floor(draw * takes.length);
+  return (previous + 1 + Math.floor(draw * (takes.length - 1))) % takes.length;
+}
+
+/** Both sinks fall back to the base voice if a recording is absent. */
+export function eventTake({ kind, take }: { kind: string; take?: number }): FieldKind | undefined {
+  if (take === undefined) return;
+  if (kind === 'drip') return DRIP_TAKES[take];
+  if (kind === 'bird' || kind === 'gull') return CALL_TAKES[kind][take];
 }

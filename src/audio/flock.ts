@@ -1,6 +1,7 @@
 /** Coordinated bird phrases for the spatial soundscape, independent of world RNG. */
 import type { AudioEvent, SoundEmitter, SoundScene, SoundscapeOptions } from './mixer';
 import { BIRD_KINDS, type BirdKind } from './synthesis';
+import { CALL_TAKES, loopPhase, nextTake } from './field';
 
 /** Times are in seconds. History is capped by both age and distinct caller count. */
 export interface FlockOptions {
@@ -39,7 +40,7 @@ export class Flock {
   private nextGull = 0;
   private reply?: { at: number; id: string; x: number; y: number };
   private lastKind?: BirdKind;
-  private lastTake?: number;
+  private readonly lastTake: Partial<Record<keyof typeof CALL_TAKES, number>> = {};
   private readonly cooling = new Map<string, number>();
   private randomState: number;
   private readonly tuning: FlockOptions;
@@ -66,8 +67,7 @@ export class Flock {
     const { callGapMin = 1.5, callGapMax = 6, sounds } = this.options;
     const { maxHistory, historySeconds, quietMinSeconds } = this.tuning;
     const variation = this.random();
-    // On open water a different bird can replay the same single take each
-    // turn. Share this rest across caller IDs without delaying other species.
+    // Share this rest across shoreline caller IDs without delaying other species.
     if (candidate.kind === 'gull') {
       this.nextGull = this.time + (this.tuning.gullRestSeconds ?? 0) * (1 + variation);
     }
@@ -148,11 +148,12 @@ export class Flock {
     const gain = .55 * chosen.gain * wildlife * leadGain * (answer ? .45 : 1)
       * (chosen.kind === 'gull' ? .6 : 1) / weather;
     const event: AudioEvent = { kind: chosen.kind, pan: chosen.pan, rate, gain };
-    // Choose one of three recorded phrases without repeating the preceding take.
-    if (chosen.kind === 'bird') {
-      this.lastTake = this.lastTake === undefined ? Math.floor(this.random() * 3)
-        : (this.lastTake + 1 + Math.floor(this.random() * 2)) % 3;
-      event.take = this.lastTake;
+    const kind = chosen.kind;
+    if (kind === 'bird' || kind === 'gull') {
+      // Derive the new gull selection without advancing the flock's schedule RNG.
+      const draw = kind === 'bird' ? this.random() : loopPhase(this.randomState, chosen.id);
+      event.take = nextTake(CALL_TAKES[kind], this.lastTake[kind], draw);
+      this.lastTake[kind] = event.take;
     }
     return event;
   }

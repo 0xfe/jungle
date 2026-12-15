@@ -3,7 +3,7 @@ import { BED_KINDS, SOUND_KINDS, type AudioSink, type BedKind, type AudioKind, t
 import { synthesize, type SoundBuffer, type SoundTuning, type SoundKind } from './synthesis';
 import { synthesizeStudy, type StudyKind } from './study';
 import { impactTuning } from './study-mix';
-import { birdTake, loopPhase, streamRate, type FieldBank, type FieldKind } from './field';
+import { CALL_TAKES, eventTake, loopPhase, streamRate, STREAM_TAKES, type FieldBank, type FieldKind } from './field';
 import { STREAM_SLOTS } from './spatial';
 
 /** Browser settings and optional recordings injected at the application boundary. */
@@ -54,7 +54,9 @@ export class WebAudioSink implements AudioSink {
 
   /** Start silent to prevent clicks while the first sound frame is being planned. */
   private startLoop(kind: LoopKey, speed: number, directional: boolean): void {
-    const buffer = this.buffers.get(typeof kind === 'number' ? 'stream' : kind);
+    const buffer = typeof kind === 'number'
+      ? this.buffers.get(STREAM_TAKES[kind]!) ?? this.buffers.get('stream')
+      : this.buffers.get(kind);
     if (!buffer) return;
     const c = this.context!, source = c.createBufferSource(), gain = c.createGain();
     source.buffer = buffer;
@@ -98,23 +100,31 @@ export class WebAudioSink implements AudioSink {
           synthesize(kind as SoundKind, this.options.sampleRate, this.options.seed, tuning, !!this.options.field);
         this.register(kind, pcm);
       }
-      for (const name of ['bird1', 'bird2', 'bird3'] as const) {
-        const take = this.options.field?.[name];
-        if (take && this.options.sounds?.bird?.enabled !== false) this.register(name, take);
+      for (const kind of ['bird', 'gull'] as const) {
+        if (this.options.sounds?.[kind]?.enabled === false) continue;
+        for (const name of CALL_TAKES[kind]) {
+          const take = this.options.field?.[name];
+          if (take) this.register(name, take);
+        }
       }
       for (const kind of BED_KINDS) this.startLoop(kind, this.options.sounds?.[kind]?.speed ?? 1, kind === 'hover');
     }
     await this.context.resume();
   }
 
-  /** All current voices share one mono buffer. A fading voice retains its pan through handoff. */
+  /** Missing loops share the base mono buffer. Fading voices retain their pan through handoff. */
   private applyCurrent(frame: SoundFrame, now: number): void {
     const water = this.options.sounds?.water;
     if (water?.enabled === false) return;
     if (!this.beds.has(0) && frame.spatial?.streams.some(s => s.gain > 0)) {
       if (!this.buffers.has('stream')) this.register('stream', this.options.field?.stream ??
         synthesizeStudy('stream', this.options.sampleRate, this.options.seed));
-      for (let i = 0; i < STREAM_SLOTS; i++) this.startLoop(i, streamRate(i) * (water?.speed ?? 1), true);
+      for (let i = 0; i < STREAM_SLOTS; i++) {
+        const name = STREAM_TAKES[i]!;
+        const take = this.options.field?.[name];
+        if (take && !this.buffers.has(name)) this.register(name, take);
+        this.startLoop(i, streamRate(i) * (water?.speed ?? 1), true);
+      }
     }
     for (let i = 0; i < STREAM_SLOTS; i++) {
       const loop = this.beds.get(i);
@@ -137,7 +147,11 @@ export class WebAudioSink implements AudioSink {
       }
     }
     // A landing in dry weather needs only the flutter, never the rain bank.
-    for (const { kind } of study?.drips ?? []) {
+    for (const contact of study?.drips ?? []) {
+      const { kind } = contact;
+      const take = eventTake(contact);
+      const pcm = take && this.options.field?.[take];
+      if (take && pcm && !this.buffers.has(take)) this.register(take, pcm);
       if (!this.buffers.has(kind)) this.register(kind, synthesizeStudy(kind, this.options.sampleRate, this.options.seed));
     }
     for (const kind of STUDY_LOOPS) {
@@ -178,7 +192,7 @@ export class WebAudioSink implements AudioSink {
       const events = frame.study?.drips.length ? [...frame.study.drips, ...frame.events] : frame.events;
       for (const event of events) {
         if (this.voices.size >= this.maxVoices) break;
-        const take = event.kind === 'bird' ? birdTake(event.take) : undefined;
+        const take = eventTake(event);
         const buffer = (take && this.buffers.get(take)) || this.buffers.get(event.kind);
         if (!buffer) continue;
         const tuning = 'material' in event

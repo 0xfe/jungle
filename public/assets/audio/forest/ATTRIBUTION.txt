@@ -6,14 +6,18 @@ forest.wav
 Bako National Park, Borneo Island, Rain Forest Ambience daytime 01.10.2013 Roland R-26 OMNI Mics.wav by gladkiy
 https://freesound.org/people/gladkiy/sounds/333225/
 
-stream.wav
+stream.wav, stream2.wav, stream3.wav
 Stream 001 by TheWoodlandNomad
 https://freesound.org/people/TheWoodlandNomad/sounds/363113/
 
-drip.wav
+drip.wav, drip2.wav, drip3.wav
 Water Drips/drops by acmkyne
 https://freesound.org/people/acmkyne/sounds/273331/
 
 bird1.wav, bird2.wav, bird3.wav
 Toucan screaming in the Amazon Forest (Venezuela) by felix.blume
 https://freesound.org/people/felix.blume/sounds/376669/
+
+gull1.wav, gull2.wav, gull3.wav
+Herring Gull 1.wav by Canardo55
+https://freesound.org/people/Canardo55/sounds/538016/

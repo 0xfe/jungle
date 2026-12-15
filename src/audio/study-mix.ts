@@ -2,7 +2,7 @@
 import type { AudioSettings, SoundScene, SoundscapeOptions } from './mixer';
 import type { AnimalHit, ImpactKind } from './study';
 import { transmission } from './flock';
-import { loopPhase } from './field';
+import { DRIP_TAKES, loopPhase, nextTake } from './field';
 
 /** Legacy stream contacts are heavy water drops. Wildlife and rain supply a material. */
 export interface Impact {
@@ -60,6 +60,8 @@ export interface ImpactSound {
   time: number;
   material: NonNullable<Impact['material']>;
   kind: ImpactKind;
+  /** Optional excerpt for a heavy drop striking water. */
+  take?: number;
   rate: number;
   pan: number;
   gain: number;
@@ -90,6 +92,7 @@ function dripRate(id: string): number {
 export class StudyMix {
   private previous?: { time: number; x: number; y: number; active: boolean };
   private quiet = 1.5;
+  private lastDrop?: number;
 
   constructor(private readonly referenceVolume: number, private readonly options: StudyOptions = {
     streamGain: .22, gustGain: .12, dripGain: .34, quietMinSeconds: 5, quietMaxSeconds: 12,
@@ -153,10 +156,15 @@ export class StudyMix {
         rate = dripRate(impact.id) * (heavyTap ? .73 : 1);
       }
       if (gain <= 0) continue;
-      frame.drips.push({
+      const contact: ImpactSound = {
         id: impact.id, time: impact.time, material, kind, rate, pan: pan((dx - dy) / range),
         gain: gain * (1 - distance / range) ** 2 * transmission(impact),
-      });
+      };
+      if (kind === 'drip') {
+        this.lastDrop = nextTake(DRIP_TAKES, this.lastDrop, loopPhase(0, impact.id));
+        contact.take = this.lastDrop;
+      }
+      frame.drips.push(contact);
     }
     return frame;
   }

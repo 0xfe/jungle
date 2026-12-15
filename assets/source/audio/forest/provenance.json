@@ -3,7 +3,7 @@
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "verified": "2026-12-15",
   "conversion": "node scripts/prepare-forest-audio.mjs (FFmpeg 9.0)",
-  "notes": "Unmodified Freesound HQ MP3 downloads retained here. The outputs are excerpts, filtered and normalized to PCM16 WAV at 24 kHz. Loops include an extra overlap beyond the listed duration. All three bird clips are distinct calls from a single toucan recording.",
+  "notes": "Unmodified Freesound HQ MP3 downloads retained here. The outputs are excerpts, filtered and normalized to PCM16 WAV at 24 kHz. Loops include an extra overlap beyond the listed duration. Bird takes come from one wild toucan. Gull takes come from one tame herring gull answering its mate.",
   "sources": {
     "bako.mp3": {
       "title": "Bako National Park, Borneo Island, Rain Forest Ambience daytime 01.10.2013 Roland R-26 OMNI Mics.wav",
@@ -28,6 +28,12 @@
       "author": "felix.blume",
       "page": "https://freesound.org/people/felix.blume/sounds/376669/",
       "download": "https://cdn.freesound.org/previews/376/376669_1661766-hq.mp3"
+    },
+    "herring-gull.mp3": {
+      "title": "Herring Gull 1.wav",
+      "author": "Canardo55",
+      "page": "https://freesound.org/people/Canardo55/sounds/538016/",
+      "download": "https://cdn.freesound.org/previews/538/538016_11982267-hq.mp3"
     }
   },
   "files": [
@@ -102,6 +108,90 @@
       "overlap": 0,
       "filter": "highpass=f=420,lowpass=f=2900",
       "outputSha256": "521d38daa20926833af25bb7eb09a48fff9bc1cbebb5f6cc62047c737b235378"
+    },
+    {
+      "source": "herring-gull.mp3",
+      "sourceSha256": "62c3cb38dfc552dbeb7036536646bbd59bda92b3fbcd2ea00e1836f10bb0aaf9",
+      "output": "gull1.wav",
+      "start": 8.34,
+      "duration": 0.91,
+      "channels": 1,
+      "rms": 0.055,
+      "overlap": 0,
+      "filter": "highpass=f=320,lowpass=f=3200,equalizer=f=2100:t=q:w=0.8:g=-5",
+      "outputSha256": "721c5ae445c266a9f1e48a3316171f03dcb78aca09a434d4f3ddcb17ccc35575"
+    },
+    {
+      "source": "herring-gull.mp3",
+      "sourceSha256": "62c3cb38dfc552dbeb7036536646bbd59bda92b3fbcd2ea00e1836f10bb0aaf9",
+      "output": "gull2.wav",
+      "start": 11.82,
+      "duration": 0.86,
+      "channels": 1,
+      "rms": 0.055,
+      "overlap": 0,
+      "filter": "highpass=f=320,lowpass=f=3200,equalizer=f=2100:t=q:w=0.8:g=-5",
+      "outputSha256": "63055960d63d12f8bf2e4a7a50e02af4b2270825ddc52dd5715ca6626fc3b396"
+    },
+    {
+      "source": "herring-gull.mp3",
+      "sourceSha256": "62c3cb38dfc552dbeb7036536646bbd59bda92b3fbcd2ea00e1836f10bb0aaf9",
+      "output": "gull3.wav",
+      "start": 20.92,
+      "duration": 0.44,
+      "channels": 1,
+      "rms": 0.055,
+      "overlap": 0,
+      "filter": "highpass=f=320,lowpass=f=3200,equalizer=f=2100:t=q:w=0.8:g=-5",
+      "outputSha256": "ef24e2b5f33c5a41c86428b5558eb187d53f38ae7419012ebc60edf731e874ff"
+    },
+    {
+      "source": "drops.mp3",
+      "sourceSha256": "15fce325355f80f4258fefbb5b4c8d628df381ceb4fe9686049100c884120798",
+      "output": "drip2.wav",
+      "start": 1,
+      "duration": 0.17,
+      "channels": 1,
+      "rms": 0.045,
+      "overlap": 0,
+      "filter": "highpass=f=160,lowpass=f=6600",
+      "outputSha256": "610913bc38840f9d127a44a25cfadbbb8595ce008ae39b5b668edc92b64e71c0"
+    },
+    {
+      "source": "drops.mp3",
+      "sourceSha256": "15fce325355f80f4258fefbb5b4c8d628df381ceb4fe9686049100c884120798",
+      "output": "drip3.wav",
+      "start": 3.805,
+      "duration": 0.19,
+      "channels": 1,
+      "rms": 0.045,
+      "overlap": 0,
+      "filter": "highpass=f=160,lowpass=f=6600",
+      "outputSha256": "fd07729017f35b2526d40abcc3db80533f817ee72afbba6d9244436e25b57cfd"
+    },
+    {
+      "source": "scottish-stream.mp3",
+      "sourceSha256": "14d5dae947333b2f19d60e6ddb66aa9200506cab59c1feadbeb623c3ebfbfe22",
+      "output": "stream2.wav",
+      "start": 0.91,
+      "duration": 8.51,
+      "channels": 1,
+      "rms": 0.075,
+      "overlap": 0.66,
+      "filter": "highpass=f=80,lowpass=f=4900",
+      "outputSha256": "b5fa1a61ade32d132d782896f7b056e28ab6928345ec5de00b61b0fa27586258"
+    },
+    {
+      "source": "scottish-stream.mp3",
+      "sourceSha256": "14d5dae947333b2f19d60e6ddb66aa9200506cab59c1feadbeb623c3ebfbfe22",
+      "output": "stream3.wav",
+      "start": 21.75,
+      "duration": 7.93,
+      "channels": 1,
+      "rms": 0.075,
+      "overlap": 0.66,
+      "filter": "highpass=f=80,lowpass=f=4900",
+      "outputSha256": "02fe333445cb221b48f1cd5dd35bbdea5fed275cdbbf20e579fa095299847d1d"
     }
   ]
 }

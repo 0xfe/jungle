@@ -79,6 +79,20 @@ test('drop contacts play once across overlapping windows and never queue on paus
   }
 });
 
+test('recorded water drops vary across updates and reproduce after reset', () => {
+  const mix = new Soundscape(CONFIG.audio);
+  const run = () => Array.from({ length: 20 }, (_, i) => {
+    const time = i / 10;
+    const impacts = [{ id: 'drop-' + i, time, x: -.1, y: .2 }];
+    return mix.update({ ...scene, study: { ...sample, impacts, time } }, .1).study!.drips[0]!.take;
+  });
+  const takes = run();
+  assert.deepEqual(new Set(takes), new Set([0, 1, 2]));
+  assert.ok(takes.slice(1).every((take, i) => take !== takes[i]));
+  mix.reset();
+  assert.deepEqual(run(), takes);
+});
+
 test('the world adapter sees the same negative-coordinate impact as the scene, only on opt-in', () => {
   const world = new InfiniteWorld(2718), x = -99.73, y = 81.34;
   world.ensure({ minX: x - 8, maxX: x + 8, minY: y - 8, maxY: y + 8 });

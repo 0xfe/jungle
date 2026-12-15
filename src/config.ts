@@ -339,7 +339,7 @@ export const CONFIG = {
     /** Seconds between phrases, probability of an answer, cooldown lifetime, caller cap and lead level. */
     flock: {
       quietMinSeconds: 6, quietMaxSeconds: 9.5, replyChance: .34, historySeconds: 16, maxHistory: 64, leadGain: .85,
-      /** All gulls share one take. Wait this many seconds to twice as long before replaying it. */
+      /** All gulls share a rest from this many seconds to twice as long between phrases. */
       gullRestSeconds: 22,
     },
     /** Linear levels at the reference environment slider position, and segment handoff time in seconds. */

@@ -56,16 +56,27 @@ Call `WebAudioSink.enable()` to start or resume; callers that attempt autoplay m
 The jungle adapter passes a `spatial` sample to enable group timing. Supply the spatial settings from `CONFIG.audio` to mix river segments. Plain scenes without this sample keep the original independent caller behavior.
 
 - The planner considers the nearest 32 emitters within five tiles. It retains up to 64 cooldowns for at most 16 seconds. One lead may get a quieter reply. Leaving the area or muting cancels pending replies. Pauses survive emitter churn.
-- Two nearby river segments share a mono recording with separate offsets and speeds. A third voice fades out during a handoff. A diffuse water bed remains around ponds. Intervening tree positions soften calls, footfalls and current. This approximates shelter from the listener's sightline.
+- Two nearby river segments play separate mono excerpts. A third voice fades out during a handoff. The three loops last 9.71, 8.51 and 7.93 seconds before rate changes, with independent starting phases. A diffuse water bed remains around ponds. Intervening tree positions soften calls, footfalls and current. This approximates shelter from the listener's sightline.
 - The wildlife slider controls calls, steps and flight. Environment controls water, wind, insects, rain and nearby sanctuary music. Spatial levels use a curved slider response anchored at 5%. The master reserves 25% headroom. The shared voice budget admits four starts per update and twelve simultaneous effects. Continuous beds are separate.
 
 ## Field recordings
 
-Four CC0 sources supply the stereo Borneo forest, Scottish stream, water drop and three different phrases from one wild toucan in Venezuela. These sounds form a composite environment. The droplet source does not specify a leaf. The toucan takes voice the shared `bird` slot, including other birds and distant canopy replies.
+Five CC0 sources supply thirteen excerpts. They form a composite environment.
+
+| Source | Use |
+| --- | --- |
+| Borneo rainforest | Stereo canopy ambience |
+| Scottish stream | Three non-overlapping stretches of the same current |
+| Water drops | Three individual drops for heavy water impacts. The source does not specify a leaf. |
+| Wild toucan, Venezuela | Three phrases for the shared `bird` voice, including distant canopy replies |
+| [Herring gull by Canardo55](https://freesound.org/people/Canardo55/sounds/538016/) | Three phrases from a tame gull answering its mate in the Netherlands |
+
+The planner remembers the previous take separately for gulls, generic birds and heavy drops. Each next choice excludes that take. The browser and offline preview use the same event selection. Missing gull and bird takes use their synthesized voices. Extra drops and currents fall back to the base recording, then synthesis.
 
 - [Sources, authors, exact excerpts, filters and SHA-256 hashes](../assets/source/audio/forest/provenance.json) accompany the retained Freesound HQ MP3 downloads.
-- [Shipped credits](../public/assets/audio/forest/ATTRIBUTION.txt) travel with the site. Reproduce the six WAVs offline with `FFMPEG=/path/to/ffmpeg node scripts/prepare-forest-audio.mjs` using FFmpeg 9.0. Review the manifest diff after conversion.
-- The build fingerprints local files and verifies retained and derived hashes. Omitted takes use synthesis. Browser requests run alongside atlas loading with a shared 3.5-second timeout. Unavailable or malformed files fall back individually.
+- [Shipped credits](../public/assets/audio/forest/ATTRIBUTION.txt) travel with the site. Reproduce the WAVs offline with `FFMPEG=/path/to/ffmpeg node scripts/prepare-forest-audio.mjs` using FFmpeg 9.0. Review the manifest diff after conversion.
+- The build fingerprints local files and verifies retained and derived hashes. Browser requests run alongside atlas loading with a shared 3.5-second timeout. The field bank totals 2,798,012 bytes of WAV files and 5,594,880 bytes of decoded float PCM, excluding native browser copies.
+- The [shore comparison](https://github.com/0xfe/jungle/issues/11) uses the same planned events for both mixes. Seed 42 at (−7.32, 2.32) gives four shoreline calls in 90 seconds. The 25-second stream study uses seed 2718 at (−99.73, 81.34). The offline preview bank totals 14,584,168 bytes with all enabled voices. The stereo peaks before compression are 0.0234 and 0.0471 at default levels.
 
 ## Original sound generation
 

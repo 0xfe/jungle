@@ -106,10 +106,13 @@ test('new shoreline callers cannot repeat the same gull take during a shared res
   const passing = { ...shore, emitters: shore.emitters.map(b => ({ ...b, id: 'new-' + b.id })) };
   assert.deepEqual(listen(mix, passing, 12), []);
   assert.ok(listen(mix, scene, 2).some(e => e.kind === 'bird'));
-  const calls = listen(mix, passing, 180);
-  assert.ok(calls.length >= 3);
+  const calls = listen(mix, passing, 360);
+  assert.deepEqual(new Set(calls.map(call => call.take)), new Set([0, 1, 2]));
   for (const [i, event] of calls.entries()) {
     assert.equal(event.kind, 'gull');
-    if (i) assert.ok(event.time - calls[i - 1]!.time >= flock.gullRestSeconds - .001);
+    if (i) {
+      assert.ok(event.time - calls[i - 1]!.time >= flock.gullRestSeconds - .001);
+      assert.notEqual(event.take, calls[i - 1]!.take);
+    }
   }
 });
