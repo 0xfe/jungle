@@ -1,8 +1,22 @@
+/** Canopy guidance, perching sites and species-specific flight rhythms. */
 import type { FlightProfile } from '../agents/flight';
 import type {AgentEnvironment,AgentRandom} from '../agents';
 import {CONFIG} from '../config';
 
 export const CANOPY_BIRDS:readonly string[]=['toucan','macaw','parakeet','kingfisher'];
+
+/** An uneven crosswind bends flight paths between perches. Return to a direct
+ * approach outside the braking radius so feet still meet the registered site.
+ * Steering happens before collision checks, with no extra random draws. */
+export function canopyBreeze(time:number,distance:number,pace:number) {
+  const u=Math.min(1,Math.max(0,(distance-.23)/.72));
+  const weight=u*u*(3-2*u);
+  const t=time+pace*17;
+  return {
+    yaw:weight*(.17*Math.sin(1.87*t)+.074*Math.sin(3.16*t+.3)),
+    lift:weight*(3.1*Math.sin(2.17*t)+2.3*Math.cos(1.29*t)),
+  };
+}
 /** Occasional bounded bank-to-bank trip ending at a real dry-land perch.
  * Airborne paths may cross water; landing destinations may not. */
 export function crossingPerch(x:number,y:number,env:AgentEnvironment,random:AgentRandom,within:(x:number,y:number)=>boolean){

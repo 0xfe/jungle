@@ -1,6 +1,7 @@
 /** WebGL 2 instanced geometry, directional shadow map, planar reflection and translucent weather. */
 import { basis, type Frame3D, type Batch, type Material, STRIDE } from './scene';
 import { depthShader, fragmentShader, vertexShader } from './shaders';
+import { surfaces, surfacePixels, textureBytes, textureSide } from './textures';
 
 type GL = WebGL2RenderingContext;
 interface Upload {
@@ -8,8 +9,22 @@ interface Upload {
   capacity:number; bytes:number;
 }
 interface RenderTarget { texture:WebGLTexture; framebuffer?:WebGLFramebuffer; depth?:WebGLRenderbuffer; width:number;height:number }
-const materialIndex:Record<Material,number>={solid:0,leaf:1,bark:2,water:3,ground:4,glow:5,mist:6,rain:7,fur:8,lava:9,rock:10};
-export interface Light { rain:number; dusk:number; wetness:number; grid:boolean }
+const materialIndex:Record<Material,number>={solid:0,leaf:1,bark:2,water:3,ground:4,glow:5,mist:6,rain:7,fur:8,lava:9,rock:10,
+  feather:11,hide:12,scale:13,cloth:14,metal:15,timber:16,stone:17,ceramic:18,frond:19,paper:20};
+export interface Light { rain:number; dusk:number; night?:number; wetness:number; grid:boolean }
+
+/** Each material has its own complete mip chain. Sharing an array avoids binding per instance. */
+function uploadSurfaces(gl:GL) {
+  const texture=gl.createTexture()!, target=gl.TEXTURE_2D_ARRAY;
+  gl.bindTexture(target,texture);
+  gl.texStorage3D(target,1+Math.log2(textureSide),gl.RGBA8,textureSide,textureSide,surfaces.length);
+  gl.texSubImage3D(target,0,0,0,0,textureSide,textureSide,surfaces.length,gl.RGBA,gl.UNSIGNED_BYTE,surfacePixels());
+  gl.generateMipmap(target);
+  gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.bindTexture(target,null);
+  return texture;
+}
 
 /** Surface compile and link failures to the fallback path during startup. */
 function program(gl:GL,fragment:string) {
@@ -82,8 +97,10 @@ export class MeshRenderer {
   readonly name='WebGL 2 · 3D';
   private readonly gl:GL;
   private readonly main;
+  private readonly detailed;
   private readonly depth;
   private readonly shadow:RenderTarget;
+  private readonly surfaces:WebGLTexture;
   private reflection?:RenderTarget;
   private copy?:RenderTarget;
   private readonly buffers=new Map<Batch,Upload>();
@@ -97,11 +114,17 @@ export class MeshRenderer {
     const ext=gl.getExtension('WEBGL_debug_renderer_info');
     this.reduced=!!ext&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
     this.main=program(gl,fragmentShader(materials));
+    // Keep the matrix and three-axis texture lookup out of the high-volume
+    // foliage and terrain shader. Both programs share every texture and mesh.
+    this.detailed=program(gl,fragmentShader(materials,true));
     this.depth=program(gl,depthShader);
     const resolution=this.reduced?512:shadowSize;
     this.shadow=target(gl,resolution,resolution,'shadow');
+    this.surfaces=uploadSurfaces(gl);
     gl.enable(gl.DEPTH_TEST);
-    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    // The main pass is opaque. Keep that alpha under rain, foam and mist so the
+    // surrounding page cannot shine through at night or tint a captured frame.
+    gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   }
   private release(b:Upload){
     const gl=this.gl;
@@ -118,12 +141,13 @@ export class MeshRenderer {
     for(const b of this.buffers.values())this.release(b);
     this.buffers.clear();
     this.free(this.shadow);this.free(this.reflection);this.free(this.copy);
-    this.gl.deleteProgram(this.main.id);this.gl.deleteProgram(this.depth.id);
+    this.gl.deleteTexture(this.surfaces);
+    this.gl.deleteProgram(this.main.id);this.gl.deleteProgram(this.detailed.id);this.gl.deleteProgram(this.depth.id);
   }
   /** Evict offscreen batches immediately. Track buffer capacity, including spare room. */
   private upload(scene:Frame3D){
     const gl=this.gl;
-    this.auxiliaryBytes=0;
+    this.auxiliaryBytes=textureBytes;
     for(const [batch,b] of this.buffers)if(!batch.count||scene.batches.get(batch.mesh)?.get(batch.material)!==batch){
       this.release(b);this.buffers.delete(batch);
     }
@@ -156,6 +180,19 @@ export class MeshRenderer {
       gl.drawElementsInstanced(gl.TRIANGLES,batch.mesh.indices.length,gl.UNSIGNED_INT,0,count);
       this.draws++;
     }
+    // Order-independent additive light follows the ordered weather pass. A
+    // four-vertex strip per source avoids a full-resolution bloom buffer.
+    if(!scene.reduced){
+      gl.uniform1i(this.main.at('uPass'),3);
+      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE,gl.ZERO,gl.ONE);
+      for(const [batch,b] of this.buffers){
+        if(batch.material!=='glow'||batch.mesh.vertices.length<4*12)continue;
+        gl.bindVertexArray(b.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,batch.count);
+        this.draws++;
+      }
+      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    }
     gl.depthMask(true);gl.disable(gl.BLEND);
   }
   render(scene:Frame3D,light:Light){
@@ -182,21 +219,34 @@ export class MeshRenderer {
       gl.uniform2f(p.at('uScreen'),2*scene.scale/width,2*scene.scale/height);
       gl.uniform2f(p.at('uSize'),width,height);
       gl.uniform2f(p.at('uOrigin'),scene.x,scene.y);
-      gl.uniform2f(p.at('uSun'),-.71-.64*light.dusk,.24+.19*Math.sin(scene.time*.009));
+      // Texture periods divide 64 tiles. Retain sub-texel precision far from the origin.
+      gl.uniform2f(p.at('uTileOrigin'),scene.x%64,scene.y%64);
+      gl.uniform2f(p.at('uSun'),-.71-.64*light.dusk+.83*(light.night??0),.24+.19*Math.sin(scene.time*.009));
       gl.uniform1f(p.at('uSpan'),span);
       gl.uniform1f(p.at('uTime'),scene.time);
       gl.uniform1f(p.at('uRain'),light.rain);
       gl.uniform1f(p.at('uWet'),light.wetness);
       gl.uniform1f(p.at('uDusk'),light.dusk);
+      gl.uniform1f(p.at('uNight'),light.night??0);
       gl.uniform1f(p.at('uReduced'),Number(scene.reduced));
       gl.uniform1f(p.at('uGrid'),Number(light.grid));
+      if(p!==this.depth){
+        gl.uniform1i(p.at('uDepth'),0);
+        gl.uniform1i(p.at('uReflection'),1);
+        gl.uniform1i(p.at('uRefraction'),2);
+        gl.uniform1i(p.at('uSurfaces'),3);
+      }
     };
-    const pass=(id:number,stage:'opaque'|'water')=>{
-      const {at}=id===1?this.depth:this.main;
+    const pass=(id:number,stage:'opaque'|'water',detailed=false)=>{
+      const {at}=id===1?this.depth:detailed?this.detailed:this.main;
       gl.uniform1i(at('uPass'),id);
       for(const [batch,b] of this.buffers){
         const m=batch.material;
         if(stage!==(m==='water'?'water':m==='mist'||m==='rain'?'air':'opaque'))continue;
+        if(id===0&&stage==='opaque'){
+          const projected=m!=='ground'&&m!=='leaf'&&m!=='frond'&&m!=='solid'&&m!=='glow';
+          if(projected!==detailed)continue;
+        }
         if(id===1&&(m==='ground'||m==='glow'))continue;
         if(id===2&&(m==='ground'||scene.reduced))continue;
         gl.uniform1i(at('uMaterial'),materialIndex[m]);gl.bindVertexArray(b.vao);
@@ -209,8 +259,8 @@ export class MeshRenderer {
     gl.viewport(0,0,this.shadow.width,this.shadow.height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     setup(this.depth);pass(1,'opaque');
-    setup(this.main);
-    gl.uniform1i(this.main.at('uDepth'),0);gl.uniform1i(this.main.at('uReflection'),1);gl.uniform1i(this.main.at('uRefraction'),2);
+    setup(this.detailed);setup(this.main);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.surfaces);
     bind(0,this.shadow.texture);bind(1,this.copy.texture);bind(2,this.copy.texture);
     gl.clearColor(0,0,0,0);
     if(water){
@@ -221,6 +271,8 @@ export class MeshRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,width,height);
     gl.clearColor(.29,.45,.37,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     pass(0,'opaque');
+    gl.useProgram(this.detailed.id);pass(0,'opaque',true);
+    gl.useProgram(this.main.id);
     if(water){
       bind(1,this.reflection.texture);bind(2,this.copy.texture);
       gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,width,height);

@@ -10,15 +10,18 @@ import {
   SpacecraftAgent, ToucanAgent, VolcanicWildlifeAgent, WildlifeAgent, ZenGardenAgent, ZenMonkAgent, sampleWildlife,
 } from '../agents';
 import { animalForm } from '../animal-appearance';
+import { angleDelta } from '../animation';
 import { elephantTrunk, ELEPHANT_SPRAY_SECONDS } from '../elephant-pose';
 import { MONKEY_GRIP_Z } from '../ecology';
 import { sampleDeer } from '../scene';
 import { TerrainKind } from '../terrain';
+import { charring } from './charring';
+import { boardingHeight } from './airlock';
 import { drawMonk, drawExplorer, drawPrimate } from './wildlife-bipeds';
 import { drawBird } from './wildlife-birds';
 import { drawDeer } from './wildlife-deer';
 import { drawMammal, type Stance } from './wildlife-mammals';
-import { Rig, RISE, supportZ, UNIT } from './wildlife-rig';
+import { Rig, RISE, bodySurface, supportZ, UNIT } from './wildlife-rig';
 import { drawCrab, drawCrocodile, drawSnake, drawSwimmer, drawToad } from './wildlife-water';
 
 /** Visible submersion depends on the controller's entry/exit ramp, even at the bank. */
@@ -68,12 +71,23 @@ function spray(r:Rig,a:ElephantAgent):void {
   }
 }
 
+/** Unstepped previews have no velocity. Pausing keeps the last full simulation step. */
+function sampleRate(world:InfiniteWorld):number {
+  const dt=world.time-world.previousTime;
+  return dt>0?1/dt:0;
+}
+
 /** Each controller has an explicit anatomical route. Unknown kinds fail type checking. */
 function body(r:Rig,a:WildlifeAgent,wet:boolean,altitude:number,alpha:number):void {
   const {kind}=a;
   switch(kind) {
     case 'toucan': case 'seagull': case 'macaw': case 'parakeet': case 'kingfisher': case 'hawk': case 'vulture':
-      drawBird(r,kind);
+      // Heading and climb are differences of adjacent simulation samples, never display frames.
+      drawBird(r,kind,false,{
+        turn:angleDelta(a.previous.heading,a.heading)*sampleRate(r.world),
+        climb:(a.altitude-a.previous.altitude)*sampleRate(r.world)/RISE,
+        speed:a.speed,
+      });
       return;
     case 'boa': case 'smallSnake': {
       const bend=a instanceof SnakeAgent?lerp(a.previousTurnBend,a.turnBend,alpha):0;
@@ -81,7 +95,7 @@ function body(r:Rig,a:WildlifeAgent,wet:boolean,altitude:number,alpha:number):vo
       return;
     }
     case 'whale': {
-      drawSwimmer(r,kind);
+      drawSwimmer(r,kind,angleDelta(a.previous.heading,a.heading)*sampleRate(r.world));
       // The spout follows the same continuous breathing clock as surfacing.
       if(a instanceof EcologicalAgent && altitude>-2.4){
         const breath=lerp(a.previousBreath,a.breathClock,alpha)/a.cycleSeconds;
@@ -93,12 +107,12 @@ function body(r:Rig,a:WildlifeAgent,wet:boolean,altitude:number,alpha:number):vo
       }
       return;
     }
-    case 'fish': drawSwimmer(r,kind);return;
+    case 'fish': drawSwimmer(r,kind,angleDelta(a.previous.heading,a.heading)*sampleRate(r.world));return;
     case 'crab': drawCrab(r);return;
     case 'toad': drawToad(r);return;
     case 'crocodile': drawCrocodile(r,wet);return;
     case 'monkey': case 'orangutan': {
-      drawPrimate(r,kind==='orangutan',altitude>2);
+      drawPrimate(r,kind==='orangutan',altitude>2,a.targetAltitude===0);
       if (a instanceof MonkeyAgent && r.state==='swing') {
         const top=(r.world.heightAt(a.routeX,a.routeY)+a.routeHeight+a.gripHeight+24*a.size)/RISE;
         r.scene.limb([a.routeX,a.routeY,top],r.point([0,0,MONKEY_GRIP_Z]),.0065,0x506421);
@@ -128,7 +142,7 @@ function mobile(scene:Scene,world:InfiniteWorld,a:DeerAgent|WildlifeAgent,alpha:
   const form=animalForm(a.kind,a.coat,a.juvenile);
   const heading = a.kind==='crab'?d.heading+Math.PI/2:d.heading;
   const clock = scene.time+(deer?a.phase:13*a.pace);
-  const r=new Rig(scene,world,[x,y,z],heading,scale,rest?.clip??d.state,rest?.phase??d.gait,form,clock);
+  const r=new Rig(scene,world,[x,y,z],heading,scale,rest?.clip??d.state,rest?.phase??d.gait,form,clock,bodySurface(a.kind));
   if (deer) drawDeer(r,'actionTime' in d?d.actionTime:0);
   else body(r,a,wet,altitude,alpha);
 }
@@ -149,9 +163,9 @@ function residents(scene:Scene,world:InfiniteWorld,owner:ZenGardenAgent,alpha:nu
     const lift=monk?lerp(c.previousLift,c.lift,alpha)/RISE:c.kind==='koi'?-.026:Math.sin(p.clock*1.7+c.index)*.002;
     const z=(wet?0:world.heightAt(p.x,p.y)/RISE)+lift;
     if (!scene.visible(p.x,p.y,z,.46)) continue;
-    const r=new Rig(scene,world,[p.x,p.y,z],p.heading,size,action,phase,c.variant,p.clock+c.index);
+    const r=new Rig(scene,world,[p.x,p.y,z],p.heading,size,action,phase,c.variant,p.clock+c.index,bodySurface(c.kind));
     if (c.kind==='monk') drawMonk(r);
-    else if (c.kind==='koi') drawSwimmer(r,'koi');
+    else if (c.kind==='koi') drawSwimmer(r,'koi',angleDelta(c.previous.heading,c.heading)*sampleRate(world));
     else drawBird(r,c.kind,wet);
   }
 }
@@ -161,11 +175,11 @@ function visitors(scene:Scene,world:InfiniteWorld,ship:SpacecraftAgent,alpha:num
   for(const a of ship.crew) {
     const p=a.presentation(alpha);
     if(p.visibility<=.01) continue;
-    const position:Point=[p.x,p.y,world.heightAt(p.x,p.y)/RISE];
+    const position:Point=[p.x,p.y,boardingHeight(world,ship,p.x,p.y)];
     if(!scene.visible(...position,.4)) continue;
     const r=new Rig(scene,world,position,p.heading,19*1.7*UNIT*a.size,
-      a.speed>.001?'walk':a.state,p.gesture && !a.speed?p.gesture:p.gait,a.role,scene.time+a.slot);
-    drawExplorer(r,ship.kind);
+      a.speed>.001?'walk':a.state,p.gesture && !a.speed?p.gesture:p.gait,a.role,scene.time+a.slot,'hide');
+    drawExplorer(r,ship);
   }
 }
 
@@ -174,7 +188,11 @@ export function drawWildlife(scene:Scene,world:InfiniteWorld,alpha:number,quiet?
   for(const record of world.agents) {
     if (record instanceof VolcanicWildlifeAgent && (record.phase==='waiting'||quiet&&record.phase==='burn')) continue;
     const a = record instanceof VolcanicWildlifeAgent ? record.animal : record;
-    if (a instanceof DeerAgent || a instanceof WildlifeAgent) mobile(scene,world,a,alpha);
+    if (a instanceof DeerAgent || a instanceof WildlifeAgent) {
+      const view=record instanceof VolcanicWildlifeAgent && record.phase==='burn'
+        ?charring(scene,world,record,alpha):scene;
+      mobile(view,world,a,alpha);
+    }
     if (a instanceof ZenGardenAgent) residents(scene,world,a,alpha);
     if (a instanceof SpacecraftAgent && (!quiet || quiet.invited===a.id)) visitors(scene,world,a,alpha);
   }

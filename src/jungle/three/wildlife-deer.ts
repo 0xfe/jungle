@@ -4,7 +4,7 @@ import { clamp, lerp } from '../../iso/math';
 import type { Point } from '../../iso/three/geometry';
 import { type DeerClip, HEAD_SECONDS, TAU } from '../animation';
 import { drawCoat } from './wildlife-coats';
-import { INK, IVORY, SIDES, offset, type Rig } from './wildlife-rig';
+import { INK, IVORY, SIDES, glance, offset, twitch, type Rig } from './wildlife-rig';
 
 /** Solve the foot height at its own ground position and let the knee absorb the change. */
 export function hoofOnSlope(r: Rig, foot: Point, knee: Point): [Point, Point] {
@@ -24,15 +24,19 @@ export function drawDeer(r: Rig, actionTime: number): void {
   const coat = [0xc27a38, 0xa45f32, 0xe69248][r.form]!;
   const base = .88 + pose.bob;
   const belly = .29 + .008*r.breath;
-  drawCoat(r,'deer',coat,base,[.596,.225,belly]);
-  r.oval([-.06,0,base-.125],[.495,.196,.187],0xe8bc7c);
-  r.oval([-.42,0,base-.035],[.248,.239,.315],coat);
-  r.oval([.34,0,base-.02],[.237,.218,.286],coat);
-  r.span([-.43,0,base+.224],[.33,0,base+.229],.077,0x985028,.06);
+  const walking=clip==='walk',running=clip==='run';
+  const sway=walking?.023*Math.sin(phase*TAU-.94):0;
+  const rock=(running?.106:walking?.034:0)*Math.cos(phase*TAU-.68);
+  drawCoat(r,'deer',coat,base,[.596,.225,belly],sway,rock);
+  r.oval([-.06,sway,base-.125],[.495,.196,.187],0xe8bc7c,rock);
+  r.oval([-.42,sway,base-.035-.42*rock],[.248,.239,.315],coat);
+  r.oval([.34,sway,base-.02+.34*rock],[.237,.218,.286],coat);
+  r.span([-.43,sway,base+.224-.43*rock],[.33,sway,base+.229+.33*rock],.077,0x985028,.06);
 
   for (let leg=0; leg<4; leg++) {
     const [foot,knee] = hoofOnSlope(r,pose.feet[leg]!,pose.knees[leg]!);
-    const hip = pose.hips[leg]!;
+    const anchor = pose.hips[leg]!;
+    const hip = offset(anchor,0,sway,anchor[0]*rock);
     const fore = leg%2 === 1;
     r.rod(hip,knee,fore?.083:.114,coat,.5);
     r.span(hip,offset(knee,0,0,.065),fore?.077:.099,coat);
@@ -41,22 +45,29 @@ export function drawDeer(r: Rig, actionTime: number): void {
     r.oval(offset(foot,.015,0,-.006),[.059,.039,.038],0x382b25);
   }
 
-  const h = pose.head;
-  const neck:Point = [.38,0,base+.047];
+  // Ears, antlers and muzzle follow the same head turn. The hoof path stays untouched.
+  const look=glance(r.clock)*(clip==='look'?.82:walking?.28:.11)*pose.headUp;
+  const h = offset(pose.head,-.15*look*look,.19*look,.26*rock+.041*Math.abs(look));
+  const neck:Point = [.38,sway,base+.047+.38*rock];
   r.rod(neck,h,.145,coat,.75);
   r.span(neck,h,.125,coat);
   r.span(offset(neck,.043,0,-.108),offset(h,.025,0,-.069),.065,IVORY);
-  const pitch = lerp(-.65,.13,pose.headUp);
-  const point = (x: number, y: number, z: number): Point =>
-    offset(h, x*Math.cos(pitch) - z*Math.sin(pitch), y, z*Math.cos(pitch) + x*Math.sin(pitch));
-  r.oval(h,[.203,.112,.133],coat,pitch);
-  r.oval(point(.17,0,-.032),[.147,.081,.077],coat,pitch);
-  r.oval(point(.2,0,-.079),[.117,.067,.046],IVORY,pitch);
-  r.oval(point(.294,0,-.043),[.044,.068,.042],INK,pitch);
+  const pitch = lerp(-.65,.13,pose.headUp)+rock*.25;
+  const point = (x: number, y: number, z: number): Point => {
+    const forward=x*Math.cos(pitch)-z*Math.sin(pitch);
+    return offset(h,forward*Math.cos(look)-y*Math.sin(look),forward*Math.sin(look)+y*Math.cos(look),
+      z*Math.cos(pitch)+x*Math.sin(pitch));
+  };
+  const chew=(1-pose.headUp)*.014*Math.sin(r.clock*7.2+.43*r.breath);
+  r.oval(h,[.203,.112,.133],coat,pitch,look);
+  r.oval(point(.17,0,-.032),[.147,.081,.077],coat,pitch,look);
+  r.oval(point(.2,chew,-.079+chew),[.117,.067,.046],IVORY,pitch+chew,look);
+  r.oval(point(.294,0,-.043),[.044,.068,.042],INK,pitch,look,0,'solid');
   for (const side of SIDES) {
-    r.eye(point(.052,side*.099,.029),side,.027,IVORY);
+    r.eye(point(.052,side*.099,.029),side,.027,IVORY,look);
     const ear = point(-.087,side*.076,.065);
-    const earTip = point(-.15 + .064*Math.sin(r.clock*2.3+side),side*.245,.317);
+    const alert=twitch(r.clock*1.42,side);
+    const earTip = point(-.15 + .024*Math.sin(r.clock*2.3+side)+.135*alert,side*(.245+.062*alert),.317-.063*alert);
     r.span(ear,earTip,.066,coat,.052);
     if (r.detail) r.span(offset(ear,.025),offset(earTip,.026,0,-.022),.046,0xe2a584,.032);
     if (r.form !== 0) continue;
@@ -67,5 +78,7 @@ export function drawDeer(r: Rig, actionTime: number): void {
     r.rod(fork,point(-.025,side*.208,.494),.021,0xdebc82,.25);
     if (r.close) r.rod(point(-.139,side*.116,.265),point(-.014,side*.132,.348),.018,0xe5c587,.25);
   }
-  r.span([-.58,0,base+.04],[-.78,.064*Math.sin(r.clock*TAU),base+.135],.067,IVORY,.055);
+  const flag=twitch(r.clock*.79,1);
+  r.span([-.58,sway,base+.04-.58*rock],[-.78+.043*flag,.032*Math.sin(r.clock*2.7)+.11*flag,
+    base+.135-.67*rock+.109*flag],.067,IVORY,.055);
 }

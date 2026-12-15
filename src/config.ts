@@ -17,7 +17,7 @@ export const CONFIG = {
     seed: 2718,
     /** Initial vegetation preset: rainforest, flowering or wetland. */
     habitat: 'rainforest' as Habitat,
-    /** Initial weather: sun, rain or dusk. */
+    /** Initial light and weather for a still or manual visit. */
     weather: 'sun' as Weather,
     /** Suppress uninvited spacecraft, eruptions, burning, roars and trumpets. */
     quietVisit: false,
@@ -67,8 +67,11 @@ export const CONFIG = {
     wheelZoomStep: .05,
     /** Horizontal automatic travel in CSS pixels/second. */
     driftSpeed: 8,
-    /** Seconds of simulation to stay still on arrival and Home. */
-    openingSeconds: 24,
+    /** Peak yaw and elevation excursions, in degrees around the chosen view. */
+    driftYaw: 7,
+    driftElevation: 3.8,
+    /** Seconds per broad sweep. The shorter rising motion drifts out of phase. */
+    driftPeriod: 82,
     /** Tiles before leaving a deliberately selected quiet-mode encounter. */
     visitRadius: 8,
     /** Normal keyboard travel in CSS pixels/second. */
@@ -147,8 +150,10 @@ export const CONFIG = {
       lavaParticles: 64,
       /** Small rising wisps per surface (ground river and mountain slope). */
       lavaSmoke: 8,
-      /** Brief flame flash before the smoke puff, in seconds. */
-      burnSeconds: .45,
+      /** Seconds of flame, charring and drifting ash at a lava contact. */
+      burnSeconds: 6.5,
+      /** Minimum quiet interval after the last burn before scheduling another walker. */
+      cooldownSeconds: 18,
       /** Sustained hot contact before the cartoon burn begins. */
       contactSeconds: .12,
       /** Per-site adventurous-walker opportunities, seconds between nominations. */
@@ -356,7 +361,9 @@ export const CONFIG = {
       gullRestSeconds: 22,
     },
     /** Linear levels at the reference environment slider position, and segment handoff time in seconds. */
-    spatial: { forestGain: .16, currentGain: .24, pondGain: .16, duskGain: 2.3, referenceVolume: .05, handoff: .25,
+    spatial: {
+      /** Linear gain of a nearby vent at the reference environment volume. */
+      lavaGain: .16, forestGain: .16, currentGain: .24, pondGain: .16, duskGain: 2.3, referenceVolume: .05, handoff: .25,
       /** Scale the M1 gust against the recorded ambient bed. */
       rustleScale: .68 },
     levels: {
@@ -458,11 +465,12 @@ export function validateConfig(c:typeof CONFIG=CONFIG):void {
   require(c.atlas.preferredSide > 0 && c.atlas.preferredSide <= c.atlas.maxSide &&
     [c.atlas.preferredSide, c.atlas.maxSide].every(side => side % 4 === 0),
     'atlas sides must be ordered positive multiples of four');
+  require(c.camera.driftPeriod > 0, 'camera sweep needs a positive period');
   require(c.camera.minZoom>0&&c.camera.minZoom<=c.camera.zoom&&c.camera.zoom<=c.camera.maxZoom,'camera zoom must fit minZoom/maxZoom');
   require(c.weather.fadeSeconds > 0 && c.weather.drySeconds > c.weather.fadeSeconds && c.weather.contactSeconds >= .5,
     'weather needs a positive fade, longer drying and at most two contacts per cell per second');
   require(c.weather.automaticFadeSeconds > 0 &&
-    c.weather.episodeSeconds * .22 > Math.max(2 * c.weather.automaticFadeSeconds, c.weather.drySeconds + c.weather.automaticFadeSeconds),
+    c.weather.episodeSeconds * .22 > Math.max(3 * c.weather.automaticFadeSeconds, c.weather.drySeconds + c.weather.automaticFadeSeconds),
     'automatic weather needs time to settle and dry between episodes');
   require(c.streamStudy.zoom>=c.camera.minZoom&&c.streamStudy.zoom<=c.camera.maxZoom,'study zoom must fit the camera range');
   require(c.streamStudy.gustInterval>=10&&c.streamStudy.dripInterval>=5,'stream study intervals must leave time for events to settle');

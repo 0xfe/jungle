@@ -2,6 +2,7 @@
 import { MeshRenderer } from './iso/three/renderer';
 import { Frame3D, groundDelta } from './iso/three/scene';
 import { orbitCamera, orbitBounds, moveOrbit } from './jungle/three/camera';
+import { landingZoom, previewMotion, travelPose } from './jungle/three/travel';
 import { composeWorld } from './jungle/three/world';
 import { groundGLSL, waterGLSL } from './jungle/three/terrain-shader';
 import { homeView, QuietVisit } from './jungle/visit';
@@ -26,6 +27,7 @@ import { ease } from './agents';
 import { InfiniteWorld } from './jungle/infinite';
 import { cameraBounds, composeInfinite, gestureCamera, panCamera, type InfiniteView } from './jungle/infinite-scene';
 import { TouchTaps, TapSequence, InteractionPause, PointerNavigation } from './iso/navigation';
+import { lavaPoint } from './jungle/volcanoes';
 import { TerrainKind, TERRAIN_NAMES } from './jungle/terrain';
 import { CanvasRenderer } from './iso/canvas';
 import { WebGLRenderer } from './iso/webgl';
@@ -59,7 +61,7 @@ let world = new InfiniteWorld(initialSeed,CONFIG.startup.habitat,undefined,setti
 if (showerReview) world.climate.review();
 else if (!fixedCamera) world.climate.automate(world.seed, world.time);
 const recordings:Partial<Record<'elephant'|'tiger',SoundBuffer>>={};
-/** Loading and explicit playback are separate: no motion or audio before Play. */
+/** Ordinary visits move silently on load. Play activates sound and controls. */
 let audioReady=false, started=false;
 const audioSettings: AudioSettings = { ...CONFIG.audio.levels };
 const soundscape = new Soundscape({ ...CONFIG.audio, spatial: enhanced ? CONFIG.audio.spatial : undefined });
@@ -75,15 +77,18 @@ const initialZoom = Number.isFinite(requestedZoom) && requestedZoom > 0
   : streamStudy ? CONFIG.streamStudy.zoom : CONFIG.camera.zoom;
 const reducedMotion = CONFIG.startup.respectReducedMotion && matchMedia('(prefers-reduced-motion: reduce)').matches;
 let paused = CONFIG.startup.paused || reducedMotion;
-let holdUntil = CONFIG.camera.openingSeconds;
-let drift = !fixedCamera && CONFIG.camera.drift && !paused, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
+const preview = previewMotion(fixedCamera, reducedMotion);
+let travelTime = 0;
+/** A single explicit call can frame its own arrival. Any manual input takes over. */
+let landing: { start: number; from: number } | undefined;
+let drift = preview, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
 const keys = new Set<string>();
 const pointers = new PointerNavigation();
 const menuTap = new TouchTaps();
 const secretTaps=new TapSequence();
 let driftPause = new InteractionPause(CONFIG.camera.driftResumeSeconds);
 /** Browser time is confined to input/presentation; it never changes simulation randomness. */
-function pauseDrift(): void { driftPause.touch(performance.now() / 1000); }
+function pauseDrift(): void { landing = undefined; driftPause.touch(performance.now() / 1000); }
 const quiet = params.has('quiet') ? params.get('quiet') === '1' : CONFIG.startup.quietVisit;
 const view: InfiniteView = {
   width: 900, height: 500, pixelRatio: 1, cameraX: home.x, cameraY: home.y,
@@ -107,9 +112,10 @@ function orbit(horizontal:number,vertical:number){
   if(!(renderer instanceof MeshRenderer))return;
   pauseDrift();
   targetYaw+=horizontal*Math.PI/12;
-  targetPitch=clamp(targetPitch+vertical*Math.PI/36,25*Math.PI/180,72*Math.PI/180);
-  if(reducedMotion||paused){yaw=targetYaw;pitch=targetPitch;}
-  announce('Camera '+Math.round(targetYaw*180/Math.PI)%360+'°, elevation '+Math.round(targetPitch*180/Math.PI)+'°');
+  const offset=travelPose(travelTime);
+  targetPitch=clamp(targetPitch+offset.pitch+vertical*Math.PI/36,25*Math.PI/180,72*Math.PI/180)-offset.pitch;
+  if(reducedMotion||paused){yaw=targetYaw+offset.yaw;pitch=targetPitch+offset.pitch;}
+  announce('Camera '+Math.round((targetYaw+offset.yaw)*180/Math.PI)%360+'°, elevation '+Math.round((targetPitch+offset.pitch)*180/Math.PI)+'°');
   updateAudio(0);
 }
 const announce = (text: string) => { el('announcement').textContent = text; };
@@ -153,6 +159,7 @@ function syncUI(): void {
 }
 /** Keep the weather preference across both seed changes and landscape edits. */
 function replaceWorld(seed: number, habitat: Habitat): void {
+  landing = undefined;
   const previous = world;
   world = new InfiniteWorld(seed, habitat, undefined, settings);
   if (previous.climate.automatic) world.climate.automate(seed, world.time);
@@ -171,14 +178,14 @@ function regrow(habitat = world.habitat): void {
   view.cameraX = home.x;
   view.cameraY = home.y;
   cameraVX = cameraVY = 0;
-  holdUntil = CONFIG.camera.openingSeconds;
+  travelTime = 0;
   if (fixedCamera) drift = false;
   syncUI();
   announce(`New ${habitat} world, seed ${world.seed}.`);
 }
 /** T takes over from any remaining review cues, even midway through a fade. */
 function weather(): void {
-  const choices: Weather[] = ['sun', 'rain', 'dusk'];
+  const choices: Weather[] = ['sun', 'rain', 'dusk', 'night'];
   const next = choices[(choices.indexOf(world.weather) + 1) % choices.length]!;
   world.climate.select(next, world.time);
   announce('Weather · ' + next);
@@ -191,7 +198,7 @@ function recenter(): void {
   pauseDrift();
   view.quiet?.leave();
   view.cameraX = home.x; view.cameraY = home.y;
-  holdUntil = world.time + CONFIG.camera.openingSeconds;
+  travelTime = 0;
   cameraVX = cameraVY = 0;
   view.zoom = initialZoom;
   drift = !fixedCamera && CONFIG.camera.drift && !paused && !reducedMotion;
@@ -232,7 +239,6 @@ let settingsTimer:ReturnType<typeof setTimeout>|undefined;
 function applyWorldSettings():void{
   clearTimeout(settingsTimer);settingsTimer=undefined;
   replaceWorld(world.seed, world.habitat);
-  holdUntil = 0;
   pauseDrift();
   syncUI();
   announce('Landscape settings applied.');
@@ -355,19 +361,36 @@ function executeCommand(key:string):void {
     pauseDrift();
     const site = world.volcanoLandmark(view.cameraX, view.cameraY);
     view.quiet?.invite(site);
+    drift = false;
     view.cameraX = site.x;
     view.cameraY = site.y - .75;
+    if (renderer instanceof MeshRenderer) {
+      // Approach from the exposed lava pool. A previous orbit can otherwise hide
+      // the animal and channel on the far side of the mountain.
+      const pool = lavaPoint(site, .82);
+      const angle = Math.atan2(pool.y - site.y, pool.x - site.x);
+      travelTime = 0;
+      yaw = targetYaw = angle - Math.PI/4;
+      pitch = targetPitch = CONFIG.rendering.elevation * Math.PI/180;
+      view.cameraX = site.x - Math.cos(angle) * site.radius * .38;
+      view.cameraY = site.y - Math.sin(angle) * site.radius * .38;
+      const fit = Math.min(view.width, view.height * 1.35) / (view.pixelRatio * 96 * Math.SQRT2 * .9 * site.radius * 2.35);
+      view.zoom = clamp(fit, CONFIG.camera.minZoom, 1);
+    }
     cameraVX = cameraVY = 0;
     showArtifacts(false);
     syncUI();
-    announce('Exploring an active volcano.');
+    announce('Exploring an active volcano. P resumes automatic travel.');
   }
   else if(key==='shift+u'){
-    const ship=world.callSpacecraft(view.cameraX,view.cameraY,SPACE_KINDS[nextCalledShip]);
+    const ship=world.callSpacecraft(view.cameraX,view.cameraY,SPACE_KINDS[nextCalledShip],renderer instanceof MeshRenderer ? yaw : 0);
     if(!ship){announce('No safe landing area nearby. Explore toward a dry clearing and try Shift+U again.');return;}
     view.quiet?.invite(ship);
     pauseDrift();drift=false;paused=false;view.cameraX=ship.x;view.cameraY=ship.y;cameraVX=cameraVY=0;syncUI();
     showArtifacts(false);
+    if (renderer instanceof MeshRenderer && !reducedMotion) {
+      landing = { start: world.time, from: view.zoom };
+    }
     nextCalledShip=(nextCalledShip+1)%SPACE_KINDS.length;
     announce(`${ship.kind[0]!.toUpperCase()+ship.kind.slice(1)} called. Shift+U calls the next design; P resumes automatic travel.`);
   }
@@ -382,10 +405,11 @@ function executeCommand(key:string):void {
   else if (key === 'j') nextWildlife();
   else if (key === ' ') togglePause();
   else if (key === 'p') {
+    landing = undefined;
     drift = !drift;
-    holdUntil = 0;
     driftPause = new InteractionPause(CONFIG.camera.driftResumeSeconds);
-    if (!drift) cameraVX = 0;
+    if (!drift) cameraVX = cameraVY = 0;
+    else if (!world.climate.automatic) world.climate.automate(world.seed, world.time);
     syncUI();
     announce(drift ? 'Automatic travel on.' : 'Camera stopped.');
   }
@@ -495,23 +519,35 @@ let stillFrame='', stillWorld:InfiniteWorld|undefined;
 function loop(now: number): void {
   const cpuStart = performance.now();
   const elapsed = last ? (now - last) / 1000 : 0;
-  const dt = started && !document.hidden ? Math.min(elapsed, .1) : 0; last = now;
+  const playing = started || preview;
+  const dt = playing && !document.hidden ? Math.min(elapsed, .1) : 0; last = now;
   let dx = Number(keys.has('arrowright') || keys.has('d')) - Number(keys.has('arrowleft') || keys.has('a'));
   let dy = Number(keys.has('arrowdown') || keys.has('s')) - Number(keys.has('arrowup') || keys.has('w'));
   const norm = Math.hypot(dx, dy); if (norm) { dx /= norm; dy /= norm; }
-  if(!paused && renderer instanceof MeshRenderer){
-    yaw=ease(yaw,targetYaw,.13,dt);
-    pitch=ease(pitch,targetPitch,.13,dt);
-  }
   const interacting = pointers.navigating || keys.size > Number(keys.has('shift'));
-  const driftBlocked = driftPause.blocked(now / 1000, interacting) || world.time < holdUntil;
+  const tracking = drift && !paused && !driftPause.blocked(now / 1000, interacting);
+  if (tracking) travelTime += dt;
+  if (landing && !paused) {
+    const age = world.time - landing.start;
+    const next = landingZoom(age, landing.from, view.width/view.pixelRatio, view.height/view.pixelRatio);
+    if (next !== view.zoom) {
+      view.zoom = next;
+      el('zoom-label').textContent = Math.round(next * 100) + '%';
+    }
+    if (age >= 7.2) { landing = undefined; syncUI(); }
+  }
+  const offset = travelPose(travelTime);
+  if (!paused && renderer instanceof MeshRenderer) {
+    yaw = ease(yaw, targetYaw + offset.yaw, .13, dt);
+    pitch = ease(pitch, clamp(targetPitch + offset.pitch, 25*Math.PI/180, 72*Math.PI/180), .13, dt);
+  }
   const speed = (keys.has('shift') ? CONFIG.camera.fastMoveSpeed : CONFIG.camera.moveSpeed) * view.pixelRatio;
-  const targetX = norm ? dx * speed : drift && !paused && !driftBlocked ? CONFIG.camera.driftSpeed * view.pixelRatio : 0;
+  const targetX = norm ? dx * speed : tracking ? offset.speed * view.pixelRatio : 0;
   const targetY = norm ? dy * speed : 0;
   cameraVX = ease(cameraVX, targetX, CONFIG.camera.easingSeconds, dt); cameraVY = ease(cameraVY, targetY, CONFIG.camera.easingSeconds, dt);
-  if (started && (!paused || norm)) travel(view, cameraVX * dt, cameraVY * dt);
+  if (playing && (!paused || norm)) travel(view, cameraVX * dt, cameraVY * dt);
   view.quiet?.follow(view.cameraX, view.cameraY);
-  if((paused||!started)&&renderer instanceof MeshRenderer){
+  if((paused||!playing)&&renderer instanceof MeshRenderer){
     const key=[view.cameraX,view.cameraY,view.width,view.height,view.zoom,yaw,pitch,view.grid,
       !!view.quiet,view.quiet?.invited,world.climate.revision,world.time].join('/');
     if(key===stillFrame&&stillWorld===world){requestAnimationFrame(animate);return;}
@@ -519,7 +555,7 @@ function loop(now: number): void {
   }else{stillFrame='';stillWorld=undefined;}
   world.ensure(renderer instanceof MeshRenderer ? orbitBounds(camera3D()) : cameraBounds(view));
   const streamed = performance.now();
-  if (started && !paused && !document.hidden) clock.advance(dt, step => world.update(step));
+  if (playing && !paused && !document.hidden) clock.advance(dt, step => world.update(step));
   const simulated = performance.now();
   let count:number, composed:number;
   if(renderer instanceof MeshRenderer) {
@@ -534,7 +570,7 @@ function loop(now: number): void {
     count=frame.commands.length;
   }
   const submitted = performance.now();
-  if (started && !paused && !document.hidden) animationBudget.record(submitted - cpuStart, elapsed);
+  if (playing && !paused && !document.hidden) animationBudget.record(submitted - cpuStart, elapsed);
   [streamed-cpuStart, simulated-streamed, composed-simulated, submitted-composed].forEach((value,i)=>stageSamples[i]![sampleCursor%CONFIG.interface.statsSamples]=value);
   audioElapsed+=dt;if(audioElapsed>=CONFIG.audio.updateInterval){updateAudio(audioElapsed);audioElapsed=0;}
   cpuSamples[sampleCursor++ % cpuSamples.length] = performance.now() - cpuStart; sampleCount = Math.min(sampleCount + 1, cpuSamples.length);
@@ -569,7 +605,9 @@ function updateStats(quads: number): void {
   el('cache-memory').textContent = `${(stats.cachedBytes / 1048576).toFixed(2)} / ${(world.cache.budget.maxBytes / 1048576).toFixed(0)}`;
   const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
   el('heap').textContent = heap ? (heap / 1e9).toFixed(3) : 'n/a';
-  el('location-info').textContent = `Seed ${world.seed} · ${view.cameraX.toFixed(1)}, ${view.cameraY.toFixed(1)} · ${world.weather} (${world.climate.automatic ? 'auto' : 'manual'})`;
+  const orientation = renderer instanceof MeshRenderer
+    ? ' · yaw ' + (yaw*180/Math.PI).toFixed(1) + '° · elevation ' + (pitch*180/Math.PI).toFixed(1) + '°' : '';
+  el('location-info').textContent = `Seed ${world.seed} · ${view.cameraX.toFixed(1)}, ${view.cameraY.toFixed(1)} · ${world.weather} (${world.climate.automatic ? 'auto' : 'manual'})` + orientation;
 }
 /** The Play activation supplies the browser gesture required by Web Audio. */
 el<HTMLDialogElement>('start-screen').addEventListener('cancel',e=>e.preventDefault());
@@ -578,7 +616,9 @@ el('play-button').onclick=()=>{
   started=true;
   el<HTMLButtonElement>('mute-button').disabled=false;
   // Explicit Play also opts into motion when the initial preference was paused.
-  paused=false;last=0;keys.clear();
+  paused = false;
+  if (!preview) last = 0;
+  keys.clear();
   el<HTMLDialogElement>('start-screen').close();
   unlockSound();syncUI();syncSound();
   canvas.focus({preventScroll:true});

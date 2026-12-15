@@ -11,10 +11,14 @@ Run `npm run dev`, open a seed below and press **Play**. These are ordinary worl
 | [71](http://localhost:5174/?seed=71) | (7, 2) | An open stretch of water, with reeds and a grassy near bank |
 | [0](http://localhost:5174/?seed=0) | (−9, −6) | Dry woodland with a narrow opening among the trees |
 
+Ordinary visits begin in motion with a silent camera preview. **Play** enables controls and unlocks audio. Fixed studies, paused defaults and reduced-motion preferences keep the opening still. After Play, **P** can start travel in these views.
+
+The [travel curve](../src/jungle/three/travel.ts) moves to screen right at about eight CSS pixels per second. An 82-second sweep blends with a shorter turn. Elevation rises and falls at different intervals, with excursions bounded to 3.8° in pitch and 7° in yaw. The motion clock stops during manual navigation, pause and hidden tabs. The sprite fallback only translates.
+
 ## Controls
 
-- **P** toggles automatic travel immediately. Drag, pinch, wheel, arrow keys and WASD work during the opening hold. After the hold, navigation delays automatic travel for three seconds. **Space** pauses time, weather, sound and drift. You can still look around.
-- **Home** or **0** restores the initial camera and zoom and starts another hold. A URL with both `x` and `y` skips the search. A single coordinate keeps the other axis of the seed landmark. **R** grows a new seed with a new Home. The wetland preset still seeks shallow water.
+- **P** toggles automatic travel immediately. Starting travel also resumes automatic weather. Drag, pinch, wheel, orbit, arrow keys and WASD hold travel for three seconds. The camera then continues from the same angle. **Space** pauses time, weather, sound and drift. You can still look around.
+- **Home** or **0** restores the initial camera, zoom and angle. A URL with both `x` and `y` skips the search. A single coordinate keeps the other axis of the seed landmark. **R** grows a new seed with a new Home. The wetland preset still seeks shallow water.
 - **T** chooses a fixed setting. **Shift+T** resumes [automatic changes](WEATHER.md). The field guide shows the current mode next to the coordinates. The stream, shower and wildlife studies retain their own initial weather and stationary cameras.
 - **Q**, Settings or [a quiet URL](http://localhost:5174/?seed=2718&quiet=1) suppress uninvited spacecraft and crew, animated eruptions, burning and the loud tiger and elephant recordings. Static mountains and lava remain visible. An existing call can finish. Animal behavior, terrain, weather and local sanctuary music stay intact.
 - **V**, **U** and **Shift+U** reveal one requested volcano or spacecraft at a time. The exception ends on Home, on leaving the eight-tile radius or when the world changes. Even at a requested volcano, burning stays hidden. A called ship still needs a safe landing. **Shift+Z** visits the sanctuary.

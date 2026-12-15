@@ -2,7 +2,11 @@
 
 Sound is **on by default after Play on every platform**, with master **60%**, environment **5%** and wildlife **80%**. The top-right speaker button remains visible when Enter/Return hides the main menu. Settings contains the same mute control and the three volume sliders. The default mix combines field recordings and synthesis. Nearby birds take turns. Dusk brings up insects and lengthens the rests between calls.
 
-`CONFIG.audio.enabled` and `mobileEnabled` default to true. The loaded scene waits behind a centered Play button; no audio context is started during loading or while waiting. Play enables audio within its click gesture. The top-right speaker button can mute it afterward.
+`CONFIG.audio.enabled` and `mobileEnabled` default to true. Ordinary visits preview the moving camera silently. No audio context starts until Play. Play enables audio within its click gesture. The top-right speaker button can mute it afterward.
+
+[Surface detail](../src/audio/detail.ts) adds seeded leaf rubs, small resonant water impacts and air noise to shared samples. Recorded calls follow their original amplitude envelope. Each one-shot has a rate-dependent accent and release. The offline preview applies the same gain changes. The wildlife and contact voice limits are unchanged.
+
+A vent in listening range adds one shared 6.8-second mono loop with low turbulence and scattered crackles. The environment slider and `CONFIG.audio.spatial.lavaGain` set its level. Quiet visits suppress the loop except at an invited volcano. Turning the camera rotates it with the other point sources.
 
 The application retries audio on later clicks/keypresses if the browser suspends it. A muted preference is never reversed by a gesture. The graph is silent while suspended, paused or hidden, avoiding a queue of calls that would burst out on resume. Browsers may require the first interaction before producing sound; see [autoplay behavior](https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay). The graph is released on page exit and can restart after a back/forward-cache return. Nothing is fetched from a sound service.
 

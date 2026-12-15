@@ -7,7 +7,7 @@ import { TAU } from '../animation';
 import { bearFoot } from '../bear-motion';
 import { elephantTrunk, trunkPoint } from '../elephant-pose';
 import { drawCoat } from './wildlife-coats';
-import { INK, IVORY, SIDES, between, offset, type Rig } from './wildlife-rig';
+import { INK, IVORY, SIDES, between, glance, offset, twitch, type Rig } from './wildlife-rig';
 
 /** Radius along spine, half width, rib depth, spine height, head height/size, lower leg and coat. */
 const shapes = {
@@ -37,12 +37,28 @@ export interface Stance {
   settle?:{phase:number;running:boolean};
 }
 
+/** Place the rib cage over the weight-bearing pair. Galloping swaps the two
+ * support pairs for a fore/aft rocking motion. Never shift the paw itself. */
+export function loadTransfer(kind:Mammal,state:string,phase:number,moving:boolean) {
+  const run=state==='run'||state==='chase';
+  const heavy=kind==='elephant'||kind==='bison'||kind==='hippo';
+  const cat=kind==='jaguar'||kind==='tiger';
+  const effort=!moving?0:state==='stalk'?.41:heavy?.74:1;
+  const beat=TAU*phase;
+  const sway=effort*(run?.011:heavy?.058:.027)*Math.sin(beat-.94);
+  const pitch=effort*(run?.106:.034)*Math.cos(beat-.68);
+  const lift=effort*(run?.055*Math.sin(beat-.52):.019*Math.cos(2*beat));
+  const shoulder=effort*(cat?.067:.04)*Math.sin(beat-.23);
+  return {sway,pitch,lift,shoulder};
+}
+
 /** Tuck the hind hock back, fold the front carpus forward and fit both to the contact height. */
-function legs(r:Rig, kind:Mammal, s:Stance, coat:number, z:number):void {
+function legs(r:Rig, kind:Mammal, s:Stance, coat:number, z:number, movement:ReturnType<typeof loadTransfer>):void {
   const [length,width,,hipHeight,,,leg] = shapes[kind];
   const run = r.state==='run'||r.state==='chase';
-  const stance = run?.38:.68;
+  const stance = run?(kind==='giraffe'?.42:.38):.68;
   const elephant = kind==='elephant';
+  const climbing=kind==='squirrel'&&(s.airborne||r.state==='climb'||r.state==='descend');
   for (let i=0;i<4;i++) {
     const fore=i%2===1, side=i<2?-1:1;
     const footX=length*(fore?.64:-.677);
@@ -58,13 +74,26 @@ function legs(r:Rig, kind:Mammal, s:Stance, coat:number, z:number):void {
     const x = lerp(footX+step.fore,footX*.45,s.rest);
     const hand = fore && s.upright>0;
     const lift = s.airborne || s.submerged ? 0 : r.ground(x,footY);
-    const foot:Point = [x,footY,lift+leg+.003+step.lift];
-    const hip:Point = [footX - (fore?.47:0)*s.upright,footY*.91,z+(fore?.425:-.325)*s.upright];
+    const pawLift=r.state==='play'&&fore?Math.max(0,side*Math.sin(r.phase*TAU*2))**2:0;
+    const foot:Point = [x+.118*pawLift,footY,lift+leg+.003+step.lift+.147*pawLift];
+    const reach=movement.shoulder*side*(fore?1:-.54);
+    const hip:Point = climbing?[footX*.45,footY,z+(fore?.141:-.136)]:
+      [footX + reach - (fore?.47:0)*s.upright,footY*.91+movement.sway,
+      z+(fore?.425:-.325)*s.upright+footX*movement.pitch+reach*.47];
     const raised = (r.state==='pick'?.48+.16*Math.sin(r.phase*TAU+side):.22)*s.upright;
-    const tip:Point = hand ? between(foot,[.42,footY,z+raised],s.upright) : foot;
+    let tip:Point = hand ? between(foot,[.42,footY,z+raised],s.upright) : foot;
+    if(kind==='beaver' && s.submerged){
+      const stroke=TAU*(r.phase+(fore?.3:0));
+      tip=[footX-.12+.096*Math.cos(stroke),side*(.164+.048*Math.sin(stroke)),.091+.066*Math.sin(stroke)];
+    }
+    if(climbing){
+      const clamber=plantedStep(phase,.61,r.state==='rest'?0:.26,r.state==='rest'?0:.066);
+      const direction=r.state==='climb'?1:-1;
+      tip=[.246-clamber.lift,footY,z+(fore?.127:-.207)+direction*clamber.fore];
+    }
     const flex = hipHeight*(fore?.076:-.116)+(fore?1:-1)*step.lift*.57;
     const mid=between(hip,tip,.55);
-    const knee:Point = [lerp(mid[0]+flex,footX*1.23,s.rest),footY,lerp(mid[2]-.095*s.crouch,tip[2]+.05,s.rest)];
+    const knee:Point = [lerp(mid[0]+flex,footX*1.23,s.rest),mid[1],lerp(mid[2]-.095*s.crouch,tip[2]+.05,s.rest)];
     // Round the loin and shoulder into the upper thigh instead of exposing a cut cylinder rim.
     const thick = leg*(elephant?1.28:1.46);
     r.rod(hip,knee,thick,coat,.75);
@@ -88,9 +117,11 @@ function legs(r:Rig, kind:Mammal, s:Stance, coat:number, z:number):void {
 /** Thick tail base, traveling wave and individual tip. */
 function tail(r:Rig,kind:Mammal,z:number,coat:number):void {
   const [length] = shapes[kind];
-  const tip = Math.sin(r.clock*2.7)*.128;
+  const flick=twitch(r.clock*.88,-1)-twitch(r.clock*.88,1);
+  const tip = Math.sin(r.clock*2.7+.45*r.breath)*.096+.108*flick;
   if (kind==='beaver') {
-    r.oval([-.61,tip*.42,z-.13],[.318,.115,.045],0x422a22,.26,-tip);
+    const stroke=r.state==='travel'?.055*Math.sin(TAU*r.phase-.89):0;
+    r.oval([-.61,tip*.42,z-.13+stroke],[.318,.115,.045],0x422a22,.26-stroke*2,-tip,0,'scale');
   } else if (kind==='squirrel') {
     r.span([-.19,0,z],[-.467,tip,z+.28],.098,coat);
     r.span([-.429,tip,z+.165],[-.316,tip,z+.578],.118,coat);
@@ -104,8 +135,9 @@ function tail(r:Rig,kind:Mammal,z:number,coat:number):void {
     let last:Point = [-length*.9,0,z+.07];
     for(let i=1;i<=n;i++) {
       const u = i/n;
-      const pt:Point = [-length*(.93+.284*u)-(cat?.575*u:0),.235*u*Math.sin(r.clock*2-2*u),
-        z+.07-Math.min(z*.72,.62)*u+(cat?.23*Math.pow(u,4):0)];
+      const swish=.154*u*Math.sin(r.clock*2-2*u+.48*r.breath)+.187*u*u*flick;
+      const pt:Point = [-length*(.93+.284*u)-(cat?.575*u:0),swish,
+        z+.07-Math.min(z*.72,.62)*u+(cat?.23*Math.pow(u,4):0)+.065*u*u*Math.abs(flick)];
       r.rod(last,pt,cat?.037:.025,(cat && i%2===0)||i===n?INK:coat,1);
       last=pt;
     }
@@ -119,7 +151,9 @@ export function trunk(r:Rig, coat:number):Point {
   let last=controls[0]!;
   const segments=r.close?17:10;
   for (let i=1;i<=segments;i++) {
-    const tip=trunkPoint(controls,i/segments);
+    const t=i/segments;
+    const sway=r.state==='travel'?.115*Math.sin(r.phase*TAU-t*1.6):0;
+    const tip=offset(trunkPoint(controls,t),0,sway*t,.41*sway*t);
     const radius=lerp(.119,.052,i/segments);
     r.rod(last,tip,radius,coat,1);
     r.oval(tip,[radius,radius,radius],r.close && i%3===0 ? 0x7e7672:coat);
@@ -135,9 +169,10 @@ function face(r:Rig, kind:Mammal, h:Point, coat:number, dip:number):void {
   const equine=kind==='giraffe'||kind==='zebra';
   const hippo=kind==='hippo';
   const open = r.state==='roar'||r.state==='yawn'?Math.sin(Math.PI*r.phase)**2:0;
+  const chew=dip*(.5+.5*Math.sin(r.clock*7.4+.69*r.breath));
   r.oval(h,[size*1.08,size*.899,size],coat);
   for (const side of SIDES) {
-    const flick=.11*Math.sin(r.clock*3+side);
+    const flick=.075*Math.sin(r.clock*3+side)+.39*twitch(r.clock,side);
     if (kind==='elephant') {
       r.oval(offset(h,-.272,side*.324,.007),[.293,.109,.346],0x7b7775,-.25,-side*(.641+flick));
       r.eye(offset(h,.232,side*.251,.084),side,.024,0xc3a798);
@@ -157,7 +192,7 @@ function face(r:Rig, kind:Mammal, h:Point, coat:number, dip:number):void {
       r.rod(ear,top,size*.38,coat,0);
       if (r.detail) r.span(offset(ear,size*.152),top,size*.12,0xad7559);
     } else {
-      r.oval(ear,[size*.31,size*.226,size*.42],cat?INK:coat,.12,-side*.24);
+      r.oval(ear,[size*.31,size*.226,size*.42],cat?INK:coat,.12-flick,-side*(.24+flick));
       if (r.detail) r.oval(offset(ear,size*.16),[size*.177,size*.163,size*.22],0xcb8367);
     }
     if (kind==='bison'||kind==='giraffe') {
@@ -181,8 +216,9 @@ function face(r:Rig, kind:Mammal, h:Point, coat:number, dip:number):void {
     if (hippo||kind==='boar') r.oval(offset(muzzle,size*.504,side*size*.28,.038),[.026,.028,.021],INK);
   }
   if (!hippo) r.oval(offset(muzzle,size*(long?.737:.431),0,size*.111),[size*.214,size*.28,size*.171],INK);
-  if (open>.01) {
-    r.oval(offset(muzzle,-.045,0,-size*(.41+open*.62)),[size*.567,size*cheek*.87,size*.235],0x7f423b,-open*.53);
+  if (open>.01||dip>0) {
+    r.oval(offset(muzzle,-.045,size*chew*.09,-size*(.29+open*.68+chew*.085)),
+      [size*.567,size*cheek*.87,size*.235],open>.01?0x7f423b:coat,-open*.53);
   }
 }
 
@@ -190,25 +226,33 @@ function face(r:Rig, kind:Mammal, h:Point, coat:number, dip:number):void {
 export function drawMammal(r:Rig,kind:Mammal,s:Stance):void {
   const [length,width,depth,spine,headZ] = shapes[kind];
   const coat=shapes[kind][7+r.form]!;
-  const bob = s.stride ? .02*Math.cos(r.phase*TAU*2) : .007*r.breath;
+  const movement=loadTransfer(kind,r.state,r.phase,!!s.stride);
+  const {sway,pitch}=movement;
+  const bob=movement.lift+.008*r.breath+(r.state==='wallow'?.035*Math.sin(r.clock*1.58):0);
   const z = lerp(spine,depth+.024,s.rest) + bob + .293*s.upright - s.crouch*.154;
   const arc = Math.sin(Math.PI*r.phase)**2;
-  const dip = r.state==='sniff'||r.state==='feed'?arc:feedingBlend(r.state,r.phase);
+  const noseDown = r.state==='sniff'||(r.state==='feed'&&kind!=='elephant');
+  const dip = noseDown?arc:feedingBlend(r.state,r.phase);
   const grooming = r.state==='groom'?arc:0;
   const gir = kind==='giraffe';
   const reach = gir ? 1.23 : kind==='elephant'?.75:kind==='zebra'?1.13:1.069;
-  const head:Point = [
-    length*reach+.152*dip-.454*s.upright-.473*grooming,
-    .023*Math.sin(r.clock*1.3)+.23*grooming,
-    lerp(z+headZ-spine + .428*s.upright-.129*grooming,gir?1.82:shapes[kind][5]*1.15,dip),
+  const look=glance(r.clock)*(s.stride?.22:kind==='elephant'?.15:1)*(1-dip);
+  const jaw=dip*.021*Math.sin(7.4*r.clock+.69*r.breath);
+  const climbing=kind==='squirrel'&&(s.airborne||r.state==='climb'||r.state==='descend');
+  const head:Point = climbing?[.119,.053*look,z+.289-.085*dip]:[
+    length*reach+.152*dip-.454*s.upright-.473*grooming-.064*look*look,
+    .023*Math.sin(r.clock*1.3)+.23*grooming+look*(gir?.32:.143)+.4*sway,
+    lerp(z+headZ-spine + .428*s.upright-.129*grooming+length*pitch*.66+.05*Math.abs(look),
+      gir?1.82:shapes[kind][5]*1.15,dip)+jaw,
   ];
-  const shoulder:Point=[length*.544,0,z+.046];
+  const shoulder:Point=[length*.544,sway,z+.046+length*.544*pitch];
   const ribs:Point=[length,width,depth+.007*r.breath];
-  if(kind==='zebra'||kind==='tiger'||kind==='jaguar'||kind==='giraffe') drawCoat(r,kind,coat,z,ribs);
-  else r.oval([0,0,z],ribs,coat,s.upright*.94);
-  if(kind==='bison') r.oval([.286,0,z+.22],[.497,.395,.415],0x543323);
-  if(kind==='elephant') r.oval([.271,0,z+.153],[.51,.414,.524],coat);
-  if(kind==='wolf'||kind==='squirrel') r.oval([.024,0,z-depth*.548],[length*.72,width*.832,depth*.551],IVORY);
+  if(kind==='zebra'||kind==='tiger'||kind==='jaguar'||kind==='giraffe') drawCoat(r,kind,coat,z,ribs,sway,pitch);
+  else r.oval([0,sway,z],ribs,coat,climbing?1.12:s.upright*.94+pitch);
+  if(kind==='bison') r.oval([.286,sway,z+.22+.28*pitch],[.497,.395,.415],0x543323,pitch);
+  if(kind==='elephant') r.oval([.271,sway,z+.153+.27*pitch],[.51,.414,.524],coat,pitch);
+  if(kind==='wolf'||kind==='squirrel') r.oval([climbing?.09:.024,sway,z-depth*.548],
+    [length*.72,width*.832,depth*.551],IVORY,climbing?1.12:pitch);
   r.span(shoulder,head,gir?.114:width*.836,coat);
   r.rod(shoulder,head,gir?.156:width*.742,coat);
   if (kind==='zebra'||gir) {
@@ -219,8 +263,8 @@ export function drawMammal(r:Rig,kind:Mammal,s:Stance):void {
       else r.oval(p,[.155,.19,.032],INK,-.38);
     }
   }
-  legs(r,kind,s,coat,z);
+  legs(r,kind,s,coat,z,movement);
   face(r,kind,head,coat,dip);
-  tail(r,kind,z,coat);
+  tail(r,kind,z-length*pitch,coat);
   if(kind==='elephant') trunk(r,coat);
 }

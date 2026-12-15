@@ -1,7 +1,7 @@
 /** Shared habitat routing, gait, flight and activity transitions. */
 import { actorsClear, stepClear } from '../collisions';
 import { nearestThreat } from '../encounters';
-import { BIRD_FLIGHT, CANOPY_BIRDS, crossingPerch } from '../flight';
+import { BIRD_FLIGHT, CANOPY_BIRDS, canopyBreeze, crossingPerch } from '../flight';
 import { BinaryReader, BinaryWriter, ease, herdIntent, type AgentEnvironment } from '../../agents';
 import { clamp, lerp } from '../../iso/math';
 import { angleDelta, TAU } from '../animation';
@@ -158,17 +158,21 @@ export abstract class EcologicalAgent extends WildlifeAgent {
   }
   if(this.state==='rest'){if(this.startle.remaining>0)this.heading+=clamp(angleDelta(this.heading,this.startle.heading),-dt*3,dt*3);this.motor.stop();this.gait+=dt*.25*this.pace;return;}
   const dx=this.target.x-this.x,dy=this.target.y-this.y,d=Math.hypot(dx,dy),desired=Math.atan2(dy,dx),turn=this.spec.mode==='water'?1.8:3;
-  const delta=angleDelta(this.heading,desired);this.heading+=clamp(delta,-turn*dt,turn*dt);
+  const flying=this.spec.mode==='air'&&this.state!=='walk';
+  const breeze=flying?canopyBreeze(this.breathClock,d,this.pace):undefined;
+  const delta=angleDelta(this.heading,desired+(breeze?.yaw??0));
+  this.heading+=clamp(flying?delta*Math.min(1,dt*10):delta,-turn*dt,turn*dt);
   if((this.type>=53||this.kind==='elephant'||this.kind==='giraffe'||this.state==='walk')&&Math.abs(delta)>.2){this.motor.stop();return;}
   const running=this.kind==='tiger'?this.state==='chase':(this.kind==='wolf'||this.kind==='boar'||this.kind==='zebra'||this.kind==='bison'||this.spec.runSpeed!==undefined)&&this.state==='run';
-  const flying=this.spec.mode==='air'&&this.state!=='walk';
   const speed=(this.state==='walk'?(this.spec.groundSpeed??this.spec.speed):running?(this.spec.runSpeed??(this.kind==='bison'?.7:this.kind==='tiger'?1:.95)):this.state==='stalk'?.075:this.spec.speed)*this.pace*this.tripPace*(this.juvenile?.88:1)*(flying?(this.flight.powered?1.08:.9):1),accel=running?2.6:this.kind==='elephant'?.22:this.spec.mode==='air'?1.5:.6;
   this.motor.update(Math.min(speed,d/.24,Math.sqrt(2*accel*d)*.65)*Math.max(0,Math.cos(delta)),dt,accel,accel*7);
   const step=Math.min(d,this.speed*dt),x=this.x+Math.cos(this.heading)*step,y=this.y+Math.sin(this.heading)*step;
   const previousFlightGait = this.gait;
   if (flying) {
    this.gait=this.flight.advance(this.gait,dt,this.targetAltitude-this.altitude,this.pace*this.tripPace,this.random,BIRD_FLIGHT[this.kind]!);
-   const altitude = ease(this.altitude,this.targetAltitude+this.flight.lift*Math.min(1,d/.4),.55,dt);
+   // Gulls need clearance over the beach even in a descending glide.
+   const cruise=this.targetAltitude+this.flight.lift*Math.min(1,d/.4)+(breeze?.lift??0);
+   const altitude = ease(this.altitude,Math.max(Math.min(1,d/.4)*4,cruise),.55,dt);
    if (!this.allowed(x, y, env) || !actorsClear(this, env, x, y, altitude)) {
     // Never switch to a perched pose in mid-air. Retry at decision cadence.
     this.motor.stop();

@@ -1,3 +1,5 @@
+/** Independent visitors walk a shared deck and ramp between two-way visits. */
+import { AIRLOCK } from '../boarding';
 import { AgentRandom, BinaryReader, BinaryWriter, type Agent, type AgentEnvironment } from '../../agents';
 import { CONFIG } from '../../config';
 import { clamp, lerp } from '../../iso/math';
@@ -6,7 +8,7 @@ import { SPACE_SPECS, VISITOR_STRIDE, type SpaceKind } from '../ecology';
 const TAU = Math.PI * 2;
 const angleDelta = (a:number,b:number) => Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const smooth = (t:number) => {t=clamp(t,0,1);return t*t*(3-2*t);};
-const CREW_STATES = ['aboard','exit','walk','inspect','return'] as const;
+const CREW_STATES = ['aboard','exit','walk','inspect','return','ascend'] as const;
 const SHIP_STATES = ['waiting','approach','open','unload','explore','board','close','depart'] as const;
 type CrewState = typeof CREW_STATES[number];
 type ShipState = typeof SHIP_STATES[number];
@@ -36,7 +38,13 @@ export class AlienExplorer implements Agent {
     return {x:lerp(p.x,this.x,alpha),y:lerp(p.y,this.y,alpha),heading:p.heading+angleDelta(p.heading,this.heading)*alpha,
       gait:lerp(p.gait,this.gait,alpha),gesture:lerp(p.gesture,this.gesture,alpha),visibility:lerp(p.visibility,this.visibility,alpha)};
   }
-  get hatch():{x:number;y:number} {return {x:this.shipX+Math.cos(this.shipHeading)*.59,y:this.shipY+Math.sin(this.shipHeading)*.59};}
+  /** The exit and return paths both pass through the same ramp foot. */
+  get hatch(){return this.station(AIRLOCK.foot);}
+  private station(d:number){
+    return {x:this.shipX+Math.cos(this.shipHeading)*d,y:this.shipY+Math.sin(this.shipHeading)*d};
+  }
+  /** Preserve the current pose when turning toward the next waypoint. */
+  private target(p:{x:number;y:number}):void {this.targetX=p.x;this.targetY=p.y;}
   /** Fan out ahead of the ramp; bounded sectors keep routes clear of the hull. */
   private investigate():void {
     const angle=this.shipHeading+(this.slot/(this.crewCount-1)-.5)*1.65+(this.random.next()-.5)*.15;
@@ -44,32 +52,43 @@ export class AlienExplorer implements Agent {
     this.targetX=this.shipX+Math.cos(angle)*radius;this.targetY=this.shipY+Math.sin(angle)*radius;
     this.state='walk';
   }
-  recall():void {if(this.state==='aboard')return;this.state='return';const h=this.hatch;this.targetX=h.x;this.targetY=h.y;this.timer=0;}
+  /** A delayed recall avoids funneling every explorer through the door at once. */
+  recall(delay=0):void {
+    if(this.state==='aboard')return;
+    this.state='return';this.target(this.hatch);this.timer=delay;this.speed=0;
+  }
   update(dt:number,e:AgentEnvironment):void {
     this.previous=this.sample();
     if(this.state==='aboard'){this.speed=0;this.visibility=Math.max(0,this.visibility-dt*5);return;}
-    if(this.state==='exit'&&this.timer>0){this.timer-=dt;return;}
+    if((this.state==='exit'||this.state==='return')&&this.timer>0){this.timer-=dt;return;}
     this.visibility=Math.min(1,this.visibility+dt*4);
     if(this.state==='inspect'){
       this.speed=0;this.gesture+=dt*(.45+this.role*.12);this.timer-=dt;
       if(this.timer<=0)this.investigate();
       return;
     }
-    if(this.state==='exit')this.investigate();
+    // The viewer only sees explorers after they pass the opaque inner bulkhead.
+    // Recompute this fixed target on exit for older serialized crew records.
+    if(this.state==='exit')this.target(this.hatch);
     const dx=this.targetX-this.x,dy=this.targetY-this.y,distance=Math.hypot(dx,dy);
-    if(distance<.015){
+    const ramp=this.state==='exit'||this.state==='ascend';
+    if(distance<(ramp?.002:.009)){
       this.speed=0;
-      if(this.state==='return'){this.state='aboard';return;}
+      if(this.state==='exit'){this.investigate();return;}
+      if(this.state==='return'){this.state='ascend';this.target(this.station(AIRLOCK.cabin));return;}
+      if(this.state==='ascend'){this.state='aboard';return;}
       this.state='inspect';this.timer=2+this.random.next()*3;this.gesture=this.role/3;return;
     }
     const desired=Math.atan2(dy,dx),turn=angleDelta(this.heading,desired);
     this.heading+=clamp(turn,-dt*3.2,dt*3.2);
     // Planted turns and distance-driven strides also hold when ground becomes blocked.
-    if(Math.abs(turn)>.25){this.speed=0;return;}
-    const cruise=(.16+this.slot*.009)*this.size;
+    if(Math.abs(turn)>(ramp?.03:.25)){this.speed=0;return;}
+    const cruise=ramp?.205:(.16+this.slot*.009)*this.size;
     this.speed=Math.min(cruise,this.speed+dt*.6,Math.sqrt(distance*.7));
     const step=Math.min(distance,this.speed*dt),x=this.x+Math.cos(this.heading)*step,y=this.y+Math.sin(this.heading)*step;
-    if(!e.canMove(x,y)||e.sample(x,y).water){this.speed=0;return;}
+    // Only the two fixed, axial trips may enter the owner's reserved hull.
+    // The approach over surrounding terrain still tests all ordinary obstacles.
+    if((!ramp&&!e.canMove(x,y))||e.sample(x,y).water){this.speed=0;return;}
     this.x=x;this.y=y;this.gait+=step/(VISITOR_STRIDE*this.size);
   }
   write(w:BinaryWriter):void {
@@ -141,9 +160,9 @@ export class SpacecraftAgent implements Agent {
   private prepareCrew():void {
     const count=4+Math.floor(this.random.next()*3),C=ALIEN_CLASSES[this.kind];this.crew=[];
     for(let i=0;i<count;i++){
-      const a=new C(`${this.id}:crew:${i}`,this.x+Math.cos(this.heading)*.59,this.y+Math.sin(this.heading)*.59,Math.floor(this.random.next()*0xffffffff));
+      const a=new C(`${this.id}:crew:${i}`,this.x+Math.cos(this.heading)*AIRLOCK.cabin,this.y+Math.sin(this.heading)*AIRLOCK.cabin,Math.floor(this.random.next()*0xffffffff));
       a.shipX=this.x;a.shipY=this.y;a.shipHeading=this.heading;a.heading=this.heading;
-      a.slot=i;a.crewCount=count;a.size=.88+i*.035+this.random.next()*.035;a.role=i%3;a.state='exit';a.timer=i*.55;a.previous=a.sample();this.crew.push(a);
+      a.slot=i;a.crewCount=count;a.size=.88+i*.035+this.random.next()*.035;a.role=i%3;a.state='exit';a.timer=i*1.35;a.previous=a.sample();this.crew.push(a);
     }
   }
   presentation(alpha:number):{x:number;y:number;altitude:number;hatch:number} {
@@ -169,11 +188,24 @@ export class SpacecraftAgent implements Agent {
       this.hatch=smooth(this.elapsed/1.2);
       if(this.elapsed>=1.2){this.hatch=1;this.prepareCrew();this.enter('unload');}
     }else if(this.state==='unload'||this.state==='explore'||this.state==='board'){
-      for(const a of this.crew)a.update(dt,e);
+      for(const a of this.crew){
+        // Wait outside until the previous climber has cleared the first tread.
+        if(a.state==='return' && a.timer<=0 && Math.hypot(a.x-a.targetX,a.y-a.targetY)<.18 &&
+          this.crew.some(b=>b.state==='ascend'&&Math.hypot(b.x-this.x,b.y-this.y)>AIRLOCK.foot-.15)){
+          a.previous=a.sample();a.speed=0;continue;
+        }
+        a.update(dt,e);
+      }
       if(this.state==='unload'&&this.crew.every(a=>a.state!=='exit'&&Math.hypot(a.x-this.x,a.y-this.y)>.75)){
         this.timer=c.exploreMinSeconds+this.random.next()*(c.exploreMaxSeconds-c.exploreMinSeconds);this.enter('explore');
       }else if(this.state==='explore'){
-        this.timer-=dt;if(this.timer<=0){for(const a of this.crew)a.recall();this.enter('board');}
+        this.timer-=dt;if(this.timer<=0){
+          // Closest explorers go first, keeping waiting positions in their own sectors.
+          const h=this.crew[0]!.hatch;
+          const distance=(a:AlienExplorer)=>Math.hypot(a.x-h.x,a.y-h.y);
+          [...this.crew].sort((a,b)=>distance(a)-distance(b)).forEach((a,i)=>a.recall(i*1.55));
+          this.enter('board');
+        }
       }else if(this.state==='board'&&this.crew.every(a=>a.state==='aboard'&&a.visibility===0))this.enter('close');
     }else if(this.state==='close'){
       this.hatch=1-smooth(this.elapsed/1.2);if(this.elapsed>=1.2){this.hatch=0;this.enter('depart');}

@@ -70,8 +70,8 @@ function coatMesh(kind:Pattern, coat:number, form:number, level:number):Geometry
 }
 
 /** Smooth silhouettes from the waterline up to close inspection. */
-export function drawCoat(r:Rig, kind:Pattern, coat:number, z:number, radii:Point):void {
+export function drawCoat(r:Rig, kind:Pattern, coat:number, z:number, radii:Point, sway=0, pitch=0):void {
   const g=coatMesh(kind,coat,r.form,r.close?2:r.detail?1:0);
-  r.scene.add(g,r.point([kind==='deer'?-.045:0,0,z]),[radii[0]*r.scale,radii[1]*r.scale,radii[2]*r.scale],
-    [0,0,r.heading],0xffffff,'fur');
+  r.scene.add(g,r.point([kind==='deer'?-.045:0,sway,z]),[radii[0]*r.scale,radii[1]*r.scale,radii[2]*r.scale],
+    [0,-pitch,r.heading],0xffffff,'fur');
 }

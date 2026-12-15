@@ -1,7 +1,7 @@
 {
   "pipeline": 8,
   "manifestArchive": "b344fbb8d5156655e84631d18a12eba79d67f7c2a629838cfef0898da1e0d7dc",
-  "fingerprint": "b1f940286d01b5d7c3d8a169f418e12322e0afde121824f7d35cf47cbc195b58",
+  "fingerprint": "68d5e3f119d86c01ac908bcb0717a3ee66b00ea32ca4405aab428123501155fa",
   "sources": {
     "src/jungle/volcano-animation.ts": "425939731d0fe6b45b8a116c25a417b29f91c37c2aeecca764a1f821ec7a8ef8",
     "scripts/art/volcanoes.ts": "6a3ce27ab7fb2ea7135e2c326e5c9a99d4a5a74528929d94992f8402cc22f03f",
@@ -37,7 +37,7 @@
     "src/jungle/ground-blend.ts": "0cb0963016d071a4ed58674057339cb981e70a8a2b0b3112eb422ee42b0ac656",
     "scripts/art/elephant-model.ts": "b32b064760578ef9e72bb1d9641395c540603de634ed8e0699e50d0d49a0beaf",
     "src/jungle/elephant-pose.ts": "220e13e1eaef64ea23ff8f664f9cde61685738741bd6c9ee1e6e39488edcfe94",
-    "src/jungle/flight.ts": "06c9faa2b5f547aaff05104487505b9cd3861135f29556e9a65346bf24b2d4e1",
+    "src/jungle/flight.ts": "0999e6942d7f5d1bf37499ca2ef28752a0747f0a7df56e3a64bff22993165162",
     "src/jungle/botany.ts": "05b68a5cff5d52a6634a31af9afc4760e6e08b52b32d4a681a4e4bf6a8dbd755",
     "assets/source/forest-forms.png": "8daf5ecc4fd3ad82ab23d8e0839897dc4d900038b60c40a2cfcd6739dd2c7a09",
     "scripts/art/vines.ts": "a4fa068030af8dc2c0607c82fa07331f8965d5c6f3f6f72eb2329a6e1a615a63",
@@ -55,7 +55,7 @@
     "src/iso/math.ts": "be93f50e955d3bc3ddd416967e79d6f1032956394fe1b85d6ebe2f09f6759c02",
     "src/iso/spatial.ts": "c1cccb375e965b5fd3c6590dc85ec8f326eb1818a1c46d454bcdea07efe648e1",
     "src/jungle/animation.ts": "3c81855be51c40fd921f08cc2e0c4a34cf0a669a6e4e3da8301e3d5dec9d4f5b",
-    "src/jungle/world.ts": "16da99c8fa2285716de3ccbaf9ca9b9b169afc8461f5db8e91d3dd36f1d2643d",
+    "src/jungle/world.ts": "faf171a540a8c5331d27398b9805b9b9e32dbebf5ae778b5343893131fb36626",
     "assets/source/trees.png": "d5f18847ca8d25f5dc1bcb42cb08246ee237b34a0f808b5882abb3dd1e74e021",
     "assets/source/plants.png": "5d3ed79bf3dc8f41965560a67c01a884ff7fefb81ba2133de884e3e1129752af",
     "package-lock.json": "0516c61924ed2331b0c97a756533260c5bb0be36854b13722e75b328722ad404",

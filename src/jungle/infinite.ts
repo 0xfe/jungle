@@ -415,9 +415,9 @@ export class InfiniteWorld {
       const record = { terrain: a.terrain.data, agents: jungleAgents.encode(a.agents) };
       this.cache.put(a.x, a.y, record, record.terrain.length + record.agents.length + 256, this.pinned);
     }
-    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(32); w.u32(this.seed);
+    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(33); w.u32(this.seed);
     for(const key of SETTING_KEYS)w.f64(this.settings[key]);
-    w.u8(['rainforest', 'flowering', 'wetland'].indexOf(this.habitat)); w.u8(['sun', 'rain', 'dusk'].indexOf(this.weather));
+    w.u8(['rainforest', 'flowering', 'wetland'].indexOf(this.habitat)); w.u8(['sun', 'rain', 'dusk', 'night'].indexOf(this.weather));
     for (const n of [this.time, this.previousTime, this.generated, this.renderedTotal, this.cache.expired]) w.f64(n);
     this.climate.write(w);
     w.blob(this.explored.registers); w.blob(this.drawn.registers); w.u32(this.cache.size);
@@ -428,17 +428,17 @@ export class InfiniteWorld {
     if (bytes.length > budget.maxBytes + 65536) throw new Error('Checkpoint exceeds memory budget');
     const r = new BinaryReader(bytes);
     const magic = r.u32(), version = r.u8();
-    if (magic !== 0x4a4e474c || version < 29 || version > 32) throw new Error('Unsupported world checkpoint');
+    if (magic !== 0x4a4e474c || version < 29 || version > 33) throw new Error('Unsupported world checkpoint');
     const seed = r.u32(), settings=Object.fromEntries(SETTING_KEYS.map(k=>[k,r.f64()])) as unknown as WorldSettings;
     for(const k of SETTING_KEYS)if(settings[k]!==normalizeSettings(settings)[k])throw new Error('Invalid world settings');
-    const habitat = (['rainforest', 'flowering', 'wetland'] as const)[r.u8()], weather = (['sun', 'rain', 'dusk'] as const)[r.u8()];
-    if (!habitat || !weather) throw new Error('Invalid world settings');
+    const habitat = (['rainforest', 'flowering', 'wetland'] as const)[r.u8()], weather = (['sun', 'rain', 'dusk', 'night'] as const)[r.u8()];
+    if (!habitat || !weather || (weather === 'night' && version < 33)) throw new Error('Invalid world settings');
     const world = new InfiniteWorld(seed, habitat, budget,settings); world.weather = weather;
     world.time = r.f64(); world.previousTime = r.f64(); world.generated = r.f64(); world.renderedTotal = r.f64(); world.cache.expired = r.f64();
     // Version 30 introduced climate history. Version 31 updates perch generation
     // and the nested agent records, leaving cached version 24 agents readable.
-    // Version 32 can also store automatic weather in the transition history.
-    if (version >= 30) world.climate.read(r, version >= 32);
+    // Version 32 added automatic weather. Version 33 preserves interrupted night fades.
+    if (version >= 30) world.climate.read(r, version >= 32, version >= 33);
     const explored = r.blob(), drawn = r.blob();
     if (explored.length !== 4096 || drawn.length !== 4096 || explored.some(n => n > 21) || drawn.some(n => n > 21)) throw new Error('Invalid exploration sketch');
     world.explored.registers.set(explored); world.drawn.registers.set(drawn);
@@ -466,7 +466,7 @@ export class InfiniteWorld {
   zenLandmark(fromX=0,fromY=0):ZenSite|undefined {return nearestZen(this.seed,fromX,fromY,this.settings);}
   volcanoLandmark(fromX=0,fromY=0):Volcano {return nearestVolcano(this.seed,fromX,fromY,this.settings.chance_volcano);}
   /** Explicit user call: bounded active-chunk search, normal landing safety and persistence. */
-  callSpacecraft(fromX:number,fromY:number,kind?:SpaceKind):SpacecraftAgent|undefined {
+  callSpacecraft(fromX:number,fromY:number,kind?:SpaceKind,viewYaw?:number):SpacecraftAgent|undefined {
     // Repeated presses focus an existing visit, never pile ships into the same clearing.
     const visiting=this.visitors.filter(a=>a.state!=='waiting'&&(!kind||a.kind===kind)).sort((a,b)=>Math.hypot(a.x-fromX,a.y-fromY)-Math.hypot(b.x-fromX,b.y-fromY))[0];
     if(visiting)return visiting;
@@ -480,6 +480,9 @@ export class InfiniteWorld {
       const clear=(x:number,y:number)=>this.canLand(x,y)&&!this.agents.some(a=>a!==ship&&a.speed!==undefined&&(a.altitude??0)<45&&Math.hypot(a.x-x,a.y-y)<ship.radius+.3);
       if(!ship.chooseSite(clear))continue;
       ship.beginApproach();
+      // Show the side of the gangway on a manual call. Passers-by still land
+      // with their seeded heading and revisiting an active crew never turns it.
+      if(viewYaw!==undefined)ship.heading=viewYaw;
       if(!existing){chunk.agents.push(ship);this.agents=[...this.active.values()].sort((a,b)=>a.y-b.y||a.x-b.x).flatMap(c=>c.agents);this.visitors.push(ship);}
       return ship;
     }

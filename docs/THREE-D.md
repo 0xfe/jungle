@@ -6,6 +6,7 @@ Run `npm run dev`. The site uses WebGL 2 by default. To inspect a camera, append
 
 | Query | View |
 | --- | --- |
+| `?seed=2718&x=-99.73&y=81.34&zoom=1.4` | Moving camera, automatic weather and night |
 | `?seed=2718&study=stream&x=-99.73&y=81.34&zoom=1.4` | Fixed bend with moving boughs, flowing water and spatial effects |
 | `?seed=2718&study=wildlife&x=-104.6&y=-112.48&zoom=3` | Family of deer near shallow water |
 | `?seed=2718&study=wildlife&x=-18.9&y=.97&zoom=1.4&yaw=30&pitch=42` | Raised view through crowns |
@@ -13,6 +14,13 @@ Run `npm run dev`. The site uses WebGL 2 by default. To inspect a camera, append
 | `?seed=2718&study=wildlife&x=60.3&y=55.1&zoom=.75` | Volcanic channel |
 
 Use **[** and **]** to rotate 15° around the ground point at the screen center. Use **,** and **.** to adjust elevation from 25° to 72°. The field guide has touch controls. **Home** resets the camera including yaw and elevation. Pan, pinch, weather, quiet visits and pause work at any angle. Zoom ranges from 65% to 400%. The camera stays orthographic.
+
+## Surface and motion review
+
+- [The material generator](../src/iso/three/textures.ts) produces sixteen 256 × 256 layers with pigment, relief and surface slopes. The full mip chain uses 5.33 MiB. It covers leaves, palms, bark, litter, gravel, fur, hide, feathers, scales, rock, timber, stone, metal, cloth, ceramic and water. [Shading](../src/iso/three/finish.ts) samples surfaces in stable local or terrain coordinates so details follow motion.
+- At the shoreline, zoom in to inspect the coat and ground contact, then pan through the grove to compare leaf and bark surfaces. **T** selects rain, dusk, night and sun. **Shift+T** restarts the automatic cycle.
+- [Flight](../src/jungle/three/wildlife-flight.ts) combines braking, flapping, coasting and banking with the navigation state. Joint motion follows the local phase of each animal.
+- **V** holds the camera at a [volcano](VOLCANOES.md). **Shift+U** calls a [spacecraft](SPACECRAFT.md) with its door visible. The camera moves closer on landing unless you navigate or prefer reduced motion. Use **P** to resume travel.
 
 ## What runs where
 

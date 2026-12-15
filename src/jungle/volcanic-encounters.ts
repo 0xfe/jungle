@@ -1,8 +1,9 @@
+/** Seeded, site-wide scheduling for volcanic wildlife excursions. */
 import type { Agent, AgentEnvironment } from '../agents';
 import { hash } from '../iso/math';
 import { CONFIG } from '../config';
 import { lavaPoint } from './volcanoes';
-import { VolcanicWildlifeAgent, type VolcanoApproach } from './agents/volcanic-wildlife';
+import { ASH_SECONDS, VolcanicWildlifeAgent, type VolcanoApproach } from './agents/volcanic-wildlife';
 import { EcologicalAgent } from './agents/ecological-base';
 import { habitatAllows } from './ecology';
 
@@ -18,14 +19,23 @@ export function volcanicApproaches(agents:readonly Agent[],previousTime:number,e
   }
   for(const group of groups.values()){
     const v=group[0]!.volcano,c=CONFIG.world.volcanoes;
+    // A nomination slot can start while the previous walker is still burning.
+    // Check the same saved clock even when that animal has already respawned.
+    if(group.some(a=>a.phase==='burn'||(a.ashRemaining>0 && ASH_SECONDS-a.ashRemaining<c.cooldownSeconds))) continue;
     const clock=env.time+v.phase,period=(c.encounterMinSeconds+c.encounterMaxSeconds)/2;
     const slot=Math.floor(clock/period),jitter=(c.encounterMaxSeconds-c.encounterMinSeconds)/2;
     if(clock<slot*period+hash(slot,v.form,v.phase)*jitter||group.some(a=>a.encounterSlot>=slot||a.approachRemaining>0))continue;
     const pool=lavaPoint(v,.82);
+    // Rotate species preference instead of always taking the nearest herd.
+    // Exclude juveniles and preserve the normal movement and habitat tests.
+    const kinds=['deer','zebra','wolf','boar','blackBear','giraffe','jaguar','bison','tiger'];
+    const recent=group.filter(a=>a.ashRemaining>0).sort((a,b)=>b.ashRemaining-a.ashRemaining)[0]?.kind;
+    const score=(a:VolcanicWildlifeAgent)=>Math.hypot(a.x-pool.x,a.y-pool.y)+
+      (a.kind===recent?3:0)+hash(slot,kinds.indexOf(a.kind),v.phase)*1.5;
     const candidates=group.filter(a=>a.phase==='alive'&&a.altitude<1&&(a.encounterSlot<0||a.encounterSlot<slot-1)&&
-      ['deer','zebra','wolf','boar','blackBear','giraffe','jaguar'].includes(a.kind)&&
+      !a.juvenile&&kinds.includes(a.kind)&&
       !['rise','stand','pick','lower','climb','swing','chase'].includes(a.animal.state)&&Math.hypot(a.x-pool.x,a.y-pool.y)<5)
-      .sort((a,b)=>Math.hypot(a.x-pool.x,a.y-pool.y)-Math.hypot(b.x-pool.x,b.y-pool.y)||a.id.localeCompare(b.id)).slice(0,24);
+      .sort((a,b)=>score(a)-score(b)||a.id.localeCompare(b.id)).slice(0,24);
     let chosen=false;
     for(const a of candidates){
       for(const t of [.82,.93,.7]){

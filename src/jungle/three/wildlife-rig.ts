@@ -1,6 +1,6 @@
 /** Runtime articulated parts in animal-local coordinates. +X is the nose, +Z is up. */
 import type { Point, Tint } from '../../iso/three/geometry';
-import type { Scene } from '../../iso/three/scene';
+import type { Material, Scene } from '../../iso/three/scene';
 import { lerp } from '../../iso/math';
 import { terrainElevation } from './terrain';
 import type { InfiniteWorld } from '../infinite';
@@ -12,6 +12,34 @@ export const UNIT = Math.SQRT1_2 / 96;
 export const INK = 0x211d22;
 export const IVORY = 0xffebc6;
 export const SIDES = [-1, 1] as const;
+
+/** Classify the underlying skin or plumage once per rig. */
+export function bodySurface(kind:string):Material {
+  switch(kind) {
+    case 'duck': case 'pelican': case 'macaw': case 'parakeet': case 'kingfisher':
+    case 'seagull': case 'toucan': case 'hawk': case 'vulture': return 'feather';
+    case 'koi': case 'fish': case 'crocodile': case 'boa': case 'smallSnake': return 'scale';
+    case 'hippo': case 'elephant': case 'whale': case 'toad': case 'crab': return 'hide';
+    case 'monk': return 'cloth';
+    default: return 'fur';
+  }
+}
+
+/** A brief motion separated by stillness. Modulated spacing keeps the two ears independent. */
+export function twitch(clock:number, side:number):number {
+  const t=clock*(side<0?1.67:1.41)+side*1.9+.47*Math.sin(clock*.91+side);
+  return Math.max(0,Math.cos(t))**18;
+}
+
+/** A quick look, short hold and slower return, with intervening quiet periods. */
+export function glance(clock:number):number {
+  const t=clock*.96+.23*Math.sin(clock*1.37);
+  const side=Math.sin(t*.63);
+  const glance=Math.cos(t);
+  const width=Math.sin(t)>0?.42:.13;
+  const u=Math.max(0,Math.min(1,(glance-.49)/width));
+  return side*u*u*(3-2*u);
+}
 
 /** A small offset from a joint, preserving the local coordinate system. */
 export function offset(p: Point, x: number, y = 0, z = 0): Point {
@@ -40,13 +68,15 @@ export class Rig {
 
   constructor(readonly scene: Scene, readonly world: InfiniteWorld, readonly origin: Point,
     readonly heading: number, readonly scale: number, readonly state: string,
-    readonly phase: number, readonly form: number, readonly clock: number) {
+    readonly phase: number, readonly form: number, readonly clock: number,
+    readonly surface:Material='fur') {
     this.cos = Math.cos(heading);
     this.sin = Math.sin(heading);
     // Projected radii select face markings and tessellation, never the motion clock.
     this.detail = scene.scale * scale >= 15;
     this.close = scene.scale * scale >= 37;
-    this.breath = Math.sin(clock * 2.1);
+    const cycle=clock*2.1+.38*Math.sin(clock*.83+form);
+    this.breath = .87*Math.sin(cycle)-.13*Math.cos(2*cycle);
   }
 
   /** Apply the model scale once, after the pose is evaluated. */
@@ -65,34 +95,37 @@ export class Rig {
   }
 
   /** Radial parts share one geometry per detail level across every species. */
-  oval(center: Point, radii: Point, color: Tint, pitch = 0, yaw = 0, roll = 0): void {
+  oval(center: Point, radii: Point, color: Tint, pitch = 0, yaw = 0, roll = 0, surface?:Material): void {
     const radius = Math.max(...radii);
     const segments = radius < .095 ? 5 : this.close ? 12 : this.detail ? 8 : 6;
     this.scene.oval(this.point(center), [radii[0]*this.scale, radii[1]*this.scale, radii[2]*this.scale],
-      color, [roll, -pitch, this.heading + yaw], radius < .095 ? 'solid' : 'fur', segments);
+      color, [roll, -pitch, this.heading + yaw], surface??(radius < .064 ? 'solid' : this.surface), segments);
   }
 
   /** Tapered bones join the two live joint positions exactly. */
-  rod(a: Point, b: Point, radius: number, color: Tint, taper = .75): void {
-    this.scene.limb(this.point(a), this.point(b), this.scale * radius, color, taper, 'solid', this.close ? 8 : 5);
+  rod(a: Point, b: Point, radius: number, color: Tint, taper = .75, surface?:Material): void {
+    this.scene.limb(this.point(a), this.point(b), this.scale * radius, color, taper,
+      surface??(radius < .032 ? 'solid' : this.surface), this.close ? 8 : 5);
   }
 
   /** Rounded muscle or feather along an arbitrary axis, with controllable cross section. */
-  span(a: Point, b: Point, radius: number, color: Tint, thickness = radius): void {
+  span(a: Point, b: Point, radius: number, color: Tint, thickness = radius, roll = 0): void {
     const dx = b[0]-a[0], dy = b[1]-a[1], dz = b[2]-a[2];
     this.oval(between(a,b,.5), [Math.hypot(dx,dy,dz)*.5 + thickness*.4, radius, thickness], color,
-      Math.atan2(dz, Math.hypot(dx,dy)), Math.atan2(dy,dx));
+      Math.atan2(dz, Math.hypot(dx,dy)), Math.atan2(dy,dx),roll);
   }
 
   /** Brief closure and a small corneal highlight on near animals. */
-  eye(p: Point, side: number, radius: number, ring?: Tint): void {
-    if (this.detail && ring) this.oval(p, [radius*1.45, radius*.72, radius*1.5], ring);
-    const blink = Math.cos(this.clock*1.31) > .997 ? .15 : 1;
-    const eye = offset(p, radius*.15, side*radius*.47);
-    this.oval(eye, [radius, radius*.71, radius*blink], INK);
-    if (this.close && blink === 1) {
+  eye(p: Point, side: number, radius: number, ring?: Tint, yaw=0): void {
+    if (this.detail && ring) this.oval(p, [radius*1.45, radius*.72, radius*1.5], ring,0,yaw,0,'solid');
+    const pulse = Math.cos(this.clock*1.31+.42*Math.sin(this.clock*.73));
+    const blink = this.surface==='scale'?1:1-.91*Math.max(0,pulse)**338;
+    const x=Math.cos(yaw),y=Math.sin(yaw);
+    const eye = offset(p, radius*(.15*x-side*.47*y), radius*(.15*y+side*.47*x));
+    this.oval(eye, [radius, radius*.71, radius*blink], INK,0,yaw,0,'solid');
+    if (this.close && blink > .8) {
       const r = radius*.3;
-      this.oval(offset(eye, r, side*radius*.56, r), [r,r,r], 0xfffbea);
+      this.oval(offset(eye,r*x-side*radius*.56*y,r*y+side*radius*.56*x,r),[r,r,r],0xfffbea);
     }
   }
 }

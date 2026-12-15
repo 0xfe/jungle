@@ -121,9 +121,17 @@ export function composeVolcanoes(world:InfiniteWorld,atlas:AtlasManifest,command
   for(const a of world.agents)if(a instanceof VolcanicWildlifeAgent){
     if(a.ashRemaining>0)sprite(`${a.id}:ash`,'volcano-ash',a.ashX,a.ashY,1.4,0,2,Math.min(1,a.ashRemaining/8));
     if(a.phase==='burn'){
-      const t=lerp(a.previousElapsed,a.elapsed,alpha),fade=clamp(1-t/CONFIG.world.volcanoes.burnSeconds,0,1);
-      for(let i=0;i<5;i++)sprite(`${a.id}:fire:${i}`,'volcano-flame',a.x+Math.sin(i*2.4)*.06,a.y+Math.cos(i*2.4)*.06,
+      const t=lerp(a.previousElapsed,a.elapsed,alpha),progress=t/CONFIG.world.volcanoes.burnSeconds;
+      const fade=clamp(progress/.12,0,1)*clamp((.58-progress)/.26,0,1);
+      if(fade>0)for(let i=0;i<5;i++)sprite(`${a.id}:fire:${i}`,'volcano-flame',a.x+Math.sin(i*2.4)*.06,a.y+Math.cos(i*2.4)*.06,
         .65+Math.sin(t*18+i)*.08,0,2,fade,255,6+i*7,a.x+a.y+.015);
+      if(progress>.58)for(let i=0;i<23;i++){
+        const age=clamp((progress-.58-.19*hash(i,9,a.volcano.phase))/.23,0,1);
+        if(age<=0||age>=1)continue;
+        const angle=i*2.4,r=.07+.23*age;
+        sprite(`${a.id}:dust:${i}`,'volcano-ash',a.x+r*Math.cos(angle)+age*.16,a.y+r*Math.sin(angle),
+          .09,0,2,Math.sin(age*Math.PI),255,8+hash(i,7,a.volcano.phase)*19+age*27,a.x+a.y+.03);
+      }
     }
     // A single expanding cloud replaces the body, then reveals the ash beneath it.
     if(a.phase==='waiting'&&a.elapsed<1.6){

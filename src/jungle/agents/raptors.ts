@@ -1,3 +1,4 @@
+/** Circling hunters and scavengers follow rising air between powered flights. */
 import { BinaryReader, BinaryWriter, ease, type AgentEnvironment } from '../../agents';
 import { clamp } from '../../iso/math';
 import { angleDelta, TAU } from '../animation';
@@ -15,7 +16,7 @@ abstract class RaptorAgent extends EcologicalAgent {
  protected decide(_env:AgentEnvironment):void {}
  protected fly(dt:number,env:AgentEnvironment,x:number,y:number,height:number,speed:number):void {
   const desired=Math.atan2(y-this.y,x-this.x),delta=angleDelta(this.heading,desired);
-  this.heading+=clamp(delta,-dt*1.5,dt*1.5);
+  this.heading+=clamp(delta*Math.min(1,dt*8),-dt*1.5,dt*1.5);
   this.motor.update(Math.min(speed,Math.hypot(x-this.x,y-this.y)*2)*Math.max(0,Math.cos(delta)),dt,.6,3);
   const step=Math.min(Math.hypot(x-this.x,y-this.y),this.speed*dt);
   this.x+=Math.cos(this.heading)*step;this.y+=Math.sin(this.heading)*step;
@@ -26,7 +27,8 @@ abstract class RaptorAgent extends EcologicalAgent {
   this.orbit+=dt*(.48+.1*Math.sin(this.breathClock*.09))/this.radius;
   const radius=this.radius*(.82+.13*Math.sin(this.orbit*1.7+this.pace)),a=this.orbit+.35;
   const x=clamp(this.homeX+Math.cos(a)*radius,this.territory[0]+.2,this.territory[2]-.2),y=clamp(this.homeY+Math.sin(a)*radius*.86,this.territory[1]+.2,this.territory[3]-.2);
-  this.fly(dt,env,x,y,height,.65*this.pace*(.9+.1*Math.sin(a*.7)));
+  const thermal=4.8*Math.sin(a*3+this.pace)+2.6*Math.cos(this.breathClock*.94);
+  this.fly(dt,env,x,y,height+thermal+.65*this.flight.lift,.65*this.pace*(.9+.1*Math.sin(a*.7)));
  }
  protected tick(dt:number):void {
   Object.assign(this.previous,this.sample());this.previousBreath=this.breathClock;this.breathClock+=dt;

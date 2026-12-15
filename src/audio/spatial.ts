@@ -16,16 +16,19 @@ export function stereoOffset(dx: number, dy: number, yaw = 0): number {
 export interface SpatialScene {
   time: number;
   sources: WaterSource[];
+  /** Only the nearest audible vent needs a directional voice. */
+  lava?: WaterSource;
   /** Orbit in radians about vertical. Absent for the original isometric mix. */
   yaw?: number;
   reflection?: EarlyReflection;
   callGapScale?: number;
   daytimeInsects?: number;
 }
-export interface SpatialFrame { streams: WaterSource[]; reflection?: EarlyReflection }
+export interface SpatialFrame { streams: WaterSource[]; lava?: WaterSource; reflection?: EarlyReflection }
 
 /** Linear levels at the reference volume. Times are in seconds. */
 export interface SpatialOptions {
+  lavaGain?: number;
   forestGain: number;
   currentGain: number;
   pondGain: number;
@@ -78,6 +81,9 @@ export class SpatialMix {
       ...source, gain: level * options.currentGain * source.gain *
         (.92 + .12 * Math.sin(time * (.29 + i * .08) + i * 2) + .06 * Math.sin(time * .71 + i)),
     })) };
+    if (spatial.lava) {
+      frame.spatial.lava = { ...spatial.lava, gain: level * (options.lavaGain ?? 0) * spatial.lava.gain };
+    }
     if (spatial.reflection) frame.spatial.reflection = spatial.reflection;
     if (frame.study) {
       frame.study.stream = 0;
@@ -88,6 +94,9 @@ export class SpatialMix {
     frame.beds.water = level * options.pondGain * Math.sqrt(scene.water) * (1 - current * .8);
     const insects = scene.night + (1 - scene.night) * (spatial.daytimeInsects ?? 0);
     frame.beds.insects = level * options.duskGain * insects * (.55 + .45 * scene.canopy);
+    // Gentle late-evening swells continue across loop boundaries. Rain masks the high chorus.
+    frame.beds.insects *= (.89 + .11 * Math.sin(time * .67) + .07 * Math.sin(time * 1.37)) * (1 - .38 * scene.rain);
+    frame.beds.rain *= .98 + .10 * Math.sin(time * .83) + .06 * Math.cos(time * .31);
     if (!frame.study) for (const event of frame.events) if (event.kind === 'step') event.gain *= .2;
   }
 }

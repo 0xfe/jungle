@@ -33,6 +33,26 @@ function makeCrest(): Geometry {
 }
 const crest = makeCrest();
 
+/** A tapered line of short, uneven froth patches. All fragments ride a common
+ * curve but have different gaps and satellite bubbles. The widest end leads. */
+function foamTrail(seed: number): Geometry {
+  const mesh = new Geometry();
+  for (let i=0; i<11; i++) {
+    const t = (i + .4 * hash(i, 1, seed)) / 11;
+    const x = t-.5;
+    const y = .09*Math.sin(t*6) + (hash(i, 2, seed)-.5)*.135;
+    const w = .012+.042*hash(i, 3, seed);
+    const h = (.014+.04*t)*(.44+.56*hash(i, 4, seed));
+    mesh.quad([x-w,y,0],[x,y-h,0],[x+w,y+.4*h,0],[x+w*.2,y+h,0]);
+    if (i%2) {
+      const q = y+h+.048;
+      mesh.tri([x-h,q,0],[x+h,q,0],[x,q+h,0]);
+    }
+  }
+  return mesh;
+}
+const foam = [foamTrail(173),foamTrail(228),foamTrail(344)];
+
 /** Outside the streamed region and across the shoreline, terminate the crest. */
 function wet(world: InfiniteWorld, x: number, y: number): boolean {
   const tile = world.tileAt(x, y);
@@ -122,11 +142,18 @@ function drift(scene: Scene, world: InfiniteWorld) {
   for (const path of world.rivers) for (let i = 0; i < 39; i++) {
     const p = riverParticle(path, scene.time, i / 39);
     if (p.fade <= .001 || !scene.visible(p.x, p.y, 0, path.width)) continue;
-    const side = (hash(i, 19, world.seed) - .5) * path.width;
-    const x = p.x - Math.sin(p.heading) * side, y = p.y + Math.cos(p.heading) * side;
+    // A short chord eases a floating object's yaw through a polyline bend. It
+    // must stop short of the wrap, where the river continues in another reach.
+    const span = .22*p.fade/path.length;
+    const a = riverParticle(path, scene.time, i/39-span);
+    const b = riverParticle(path, scene.time, i/39+span);
+    const course = Math.atan2(b.y-a.y,b.x-a.x);
+    const whirl = Math.sin(i*2.1+scene.time*.78);
+    const side = (hash(i, 19, world.seed) - .5) * path.width + .047*whirl;
+    const x = p.x - Math.sin(course) * side, y = p.y + Math.cos(course) * side;
     if (!wet(world, x, y)) continue;
     const wood = i % 13 === 0;
-    const heading = p.heading + (wood ? .48 : .07) * Math.sin(i + scene.time * .75);
+    const heading = course + (wood ? .48 : .13) * Math.sin(i + scene.time * .75);
     const length = wood ? .12 + hash(i, 21, world.seed) * .11 : .075 + path.speed * .07;
     const dx = length * Math.cos(heading), dy = length * Math.sin(heading);
     if (!wet(world, x + dx, y + dy)) continue;
@@ -136,8 +163,9 @@ function drift(scene: Scene, world: InfiniteWorld) {
       scene.limb([x + .47 * dx, y + .47 * dy, .006], [x + dx - .29 * dy, y + dy + .29 * dx, .029],
         .007 * p.fade, 0x94623f, .25, 'bark', 5);
     } else {
-      const scale = (.59 + .4 * Math.sin(scene.time * .93 + i)) * p.fade;
-      scene.oval([x, y, crestZ], [.62 * length * scale, .008 * scale, .004], 0xe7fffb, [0, 0, heading], 'rain', 5);
+      const scale = (.72 + .34 * Math.sin(scene.time * .93 + i)) * p.fade * length;
+      const width = scale*(.93 + .26*whirl);
+      scene.add(foam[i%foam.length]!, [x,y,crestZ], [1.5*scale,width,1], [0,0,heading], 0xd7fbf3, 'rain');
     }
   }
 }

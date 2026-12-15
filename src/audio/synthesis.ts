@@ -1,4 +1,6 @@
 /** Pure PCM synthesis: usable in Node, a worker, Web Audio or an offline exporter. */
+import { surfaceSound } from './detail';
+
 export const BIRD_KINDS=['bird','trill','warble','woodpecker','chatter','gull'] as const;
 export type BirdKind=typeof BIRD_KINDS[number];
 export type SoundKind='leaves'|'water'|'rain'|'insects'|'step'|'hover'|'alien'|'zen'|BirdKind;
@@ -36,6 +38,9 @@ export function synthesize(kind:SoundKind, sampleRate=24000, seed=123, tuning:Pa
   for(let i=0;i<length;i++){
    state=(Math.imul(state,1664525)+1013904223)>>>0;const noise=(state/2147483648-1)*texture,t=i/sampleRate,rt=t*rhythm;
    low+=(noise-low)*Math.min(1,.013*pitch);mid+=(noise-mid)*Math.min(1,.16*pitch);
+   // Slightly uneven air pressure bends notes and de-synchronizes successive syllables.
+   const breathPhase = .017 * Math.sin(rt * 6.3 + seed) + .005 * Math.sin(rt * 19.2 + seed * .1);
+   const voiceTime = rt + breathPhase;
    const slow=.65+.2*Math.sin(rt*Math.PI*2/seconds*3+channel)+.15*Math.sin(rt*Math.PI*2/seconds*7);
    let value=0;
    if(kind==='leaves')value=(mid-low)*.7*slow+low*.35;
@@ -56,55 +61,56 @@ export function synthesize(kind:SoundKind, sampleRate=24000, seed=123, tuning:Pa
    if(kind==='step'){const envelope=Math.sin(Math.PI*t/seconds)**2*Math.exp(-rt*22);value=(low*4+mid)*envelope;}
    const envelope=Math.sin(Math.PI*t/seconds)**2;
    if(kind==='bird'){
-    const syllable=Math.max(0,Math.sin(rt/seconds*Math.PI*5))**2;
-    phase+=Math.PI*2*(1600+850*Math.sin(rt*12)+channel*8)*pitch/sampleRate;
-    value=(Math.sin(phase)+.12*Math.sin(phase*2))*syllable*envelope*.21;
+    const syllable=Math.max(0,Math.sin(voiceTime/seconds*Math.PI*5))**2;
+    phase+=Math.PI*2*(1600+850*Math.sin(voiceTime*12)+36*Math.sin(rt*47)+channel*8)*pitch/sampleRate;
+    value=(Math.sin(phase)+.12*Math.sin(phase*2)+.09*(noise-mid))*syllable*envelope*.21;
    }
    if(kind==='trill'){
-    phase+=Math.PI*2*(2600+380*Math.sin(rt*31)+250*t)*pitch/sampleRate;
-    value=Math.sin(phase)*(.3+.7*Math.max(0,Math.sin(rt*87))) *envelope*.17;
+    phase+=Math.PI*2*(2600+380*Math.sin(voiceTime*31)+250*t)*pitch/sampleRate;
+    value=(Math.sin(phase)+.065*Math.sin(2*phase)+.13*mid)*(.3+.7*Math.max(0,Math.sin(voiceTime*87))) *envelope*.17;
    }
    if(kind==='warble'){
-    phase+=Math.PI*2*(1000+380*Math.sin(rt*9)+160*Math.sin(rt*29))*pitch/sampleRate;
+    phase+=Math.PI*2*(1000+380*Math.sin(rt*9)+160*Math.sin(voiceTime*29))*pitch/sampleRate;
     value=(Math.sin(phase)+.18*Math.sin(phase*2))*(.45+.55*Math.sin(rt*13)**2)*envelope*.21;
    }
    if(kind==='woodpecker'){
     // Accelerating, then relaxing wooden taps; damped resonances plus a noisy attack.
-    const clock=rt*15+1.1*Math.sin(rt*2),tap=clock%1;
+    const clock=rt*15+1.1*Math.sin(rt*2)+.13*Math.sin(rt*19),tap=clock%1;
     const decay=Math.exp(-tap*16),attack=Math.min(1,tap*70);
-    value=(Math.sin(t*2*Math.PI*760*pitch)*.28+Math.sin(t*2*Math.PI*1280*pitch)*.12+noise*.24)*decay*attack*envelope;
+    value=(Math.sin(t*2*Math.PI*760*pitch)*.28+Math.sin(t*2*Math.PI*1280*pitch)*.12+noise*.24+low*.31)*decay*attack*envelope*(.87+.13*Math.cos(rt*19));
    }
    if(kind==='chatter'){
-    phase+=Math.PI*2*(1250+500*Math.sin(rt*42))*pitch/sampleRate;
-    value=(Math.sin(phase)*.16+(noise-mid)*.09)*Math.max(0,Math.sin(rt*35))**2*envelope;
+    phase+=Math.PI*2*(1250+500*Math.sin(voiceTime*42))*pitch/sampleRate;
+    value=(Math.sin(phase)*.16+(noise-mid)*.09)*Math.max(0,Math.sin(voiceTime*35))**2*envelope;
    }
    // A breathing pentatonic flute phrase over a gently decaying bowl.
    if(kind==='zen'){
     const notes=[261.626,293.665,329.628,391.995,440],note=notes[Math.floor(rt/1.1)%notes.length]!;
-    phase+=Math.PI*2*note*pitch/sampleRate;
+    phase+=Math.PI*2*note*pitch*(1+.003*Math.sin(rt*27))/sampleRate;
     const breath=Math.sin((rt%1.1)/1.1*Math.PI)**2;
     const bowlAge=rt%7.7,bowl=Math.exp(-bowlAge*.8)*(1-Math.exp(-bowlAge*30));
-    value=(Math.sin(phase)*.075+Math.sin(phase*2)*.015+mid*.012*texture)*breath
-      +(Math.sin(t*2*Math.PI*196*pitch)+.35*Math.sin(t*2*Math.PI*523*pitch))*.055*bowl;
+    value=(Math.sin(phase)*.075+Math.sin(phase*2)*.015+mid*.024+Math.sin(phase*3)*.006)*breath
+      +(Math.sin(t*2*Math.PI*196*pitch)+.35*Math.sin(t*2*Math.PI*523*pitch))* .055*bowl + .008*Math.sin(t*2*Math.PI*393.7*pitch)*bowl;
    }
    // Soft propulsion harmonics with a fast, shallow beating texture, never a siren.
    if(kind==='hover'){
-    phase+=Math.PI*2*(145+2*Math.sin(rt*6))*pitch/sampleRate;
+    phase+=Math.PI*2*(145+2*Math.sin(rt*6)+.6*Math.sin(rt*17))*pitch/sampleRate;
     whistle+=Math.PI*2*(1080+45*Math.sin(rt*3))*pitch/sampleRate;
-    value=Math.sin(whistle)*.025+(Math.sin(phase)*.10+Math.sin(phase*2.01)*.035+Math.sin(phase*3)*.012+low*.045)*(.88+.12*Math.sin(rt*54));
+    value=Math.sin(whistle)*.025+(Math.sin(phase)*.10+Math.sin(phase*2.01)*.035+Math.sin(phase*3)*.012+low*.095+mid*.023)*(.88+.12*Math.sin(rt*54));
    }
    // Short conversational syllables with formant-like harmonics and tiny noisy consonants.
    if(kind==='alien'){
-    const syllable=Math.max(0,Math.sin(rt*29+.3*Math.sin(rt*11)))**2;
-    phase+=Math.PI*2*(430+150*Math.sin(rt*18)+55*Math.sin(rt*43))*pitch/sampleRate;
-    value=(Math.sin(phase)*.12+Math.sin(phase*2.7)*.055+mid*.1)*syllable*envelope;
+    const syllable=Math.max(0,Math.sin(voiceTime*29+.3*Math.sin(rt*11)))**2;
+    phase+=Math.PI*2*(430+150*Math.sin(rt*18)+55*Math.sin(voiceTime*43))*pitch/sampleRate;
+    value=(Math.sin(phase)*.12+Math.sin(phase*2.7)*.055+Math.sin(phase*1.5)*.025+mid*.1)*syllable*envelope;
    }
    if(kind==='gull'){
-    phase+=Math.PI*2*(650+500*Math.sin(t/seconds*Math.PI)+85*Math.sin(rt*24))*pitch/sampleRate;
+    phase+=Math.PI*2*(650+500*Math.sin(t/seconds*Math.PI)+85*Math.sin(voiceTime*24))*pitch/sampleRate;
     value=(Math.sin(phase)*.18+Math.sin(phase*2)*.06+mid*.12)*envelope*(.4+.6*Math.sin(rt*7)**2);
    }
    samples[i]=value;
   }
+  surfaceSound(kind, samples, sampleRate, seed + channel * 7591, texture);
   if(loop){
    // Equal-power overlap joins independent noise ends without a silent notch.
    const overlap=Math.round(.5*sampleRate),n=length-overlap,out=new Float32Array(n);

@@ -1,4 +1,6 @@
 /** Shared camera-relative passes. All animation uses the caller's simulation clock. */
+import { surfaceGLSL } from './finish';
+
 export const vertexShader = `#version 300 es
 precision highp float; precision highp int;
 layout(location=0) in vec3 position;
@@ -15,9 +17,24 @@ uniform int uPass, uMaterial;
 uniform vec4 uBasis;
 uniform vec2 uScreen, uOrigin, uSun;
 uniform float uTime, uRain, uSpan;
-out vec3 vPosition,vColor,vNormal,vLocal;
+out vec3 vPosition,vColor,vNormal,vLocal,vAxisNormal;
+flat out mat3 vAxes;
 out vec2 vUV;
 void main(){
+  // Reuse the emissive instance buffer to enclose each source in a camera-facing
+  // quad. Its depth follows the luminous core, so a passing branch hides the glow.
+  if(uPass==3){
+    vec2 corner=vec2(float(gl_VertexID%2),float(gl_VertexID/2))*2.-1.;
+    float radius=max(length(ax),length(ay));
+    vec3 center=origin+(length(az)>radius*3. ? .42*az : vec3(0.));
+    float along=dot(center.xy,uBasis.xy);
+    vec2 xy=vec2(dot(center.xy,vec2(uBasis.y,-uBasis.x)),center.z*uBasis.w-along*uBasis.z);
+    float reach=min(.32,radius*10.);
+    gl_Position=vec4((xy+corner*reach)*uScreen,-(along*uBasis.w+center.z*uBasis.z+radius)/64.,1.);
+    vUV=corner;
+    vColor=tint.rgb*(1.-.76*smoothstep(.012,.033,radius));
+    return;
+  }
   vec3 p=origin+ax*position.x+ay*position.y+az*position.z;
   if(wind!=0.){
     vec2 root=uOrigin+origin.xy;
@@ -25,8 +42,20 @@ void main(){
     float tremor=sin(dot(position,vec3(7.,5.,9.))+tint.a+uTime*4.5);
     p.xy+=wind*(1.+.7*uRain)*vec2(.034*gust+.009*tremor,.02*sin(uTime+tint.a)+.012*gust);
   }
-  vPosition=p; vLocal=position;
-  vNormal=uMaterial==3?normal:ax*normal.x/max(1.e-10,dot(ax,ax))+ay*normal.y/max(1.e-10,dot(ay,ay))+az*normal.z/max(1.e-10,dot(az,az));
+  vPosition=p;
+  vec3 dimensions=max(vec3(length(ax),length(ay),length(az)),vec3(.00001));
+  vAxes=mat3(ax/dimensions.x,ay/dimensions.y,az/dimensions.z);
+  vAxisNormal=normal/dimensions;
+  vNormal=uMaterial==3?normal:vAxes*vAxisNormal;
+  vLocal=position*dimensions;
+  // The same texture density on elongated limbs and round torsos. Align hair
+  // and split timber with the longest axis of each part, before any rotation.
+  if((uMaterial==8||(uMaterial>=11&&uMaterial<=16))&&dimensions.z>max(dimensions.x,dimensions.y)){
+    vLocal=vLocal.zyx;
+    vAxisNormal=vAxisNormal.zyx;
+    vAxes=mat3(vAxes[2],vAxes[1],vAxes[0]);
+  }
+  if(uMaterial==2)vLocal+=vec3(.23,.13,.28)*tint.a;
   vColor=tint.rgb*color; vUV=uv;
   if(uPass==1){
     gl_Position=vec4((p.xy-p.z*uSun)/uSpan,-p.z/10.,1.);
@@ -44,19 +73,21 @@ export const depthShader = `#version 300 es
 precision highp float; precision highp int;
 void main(){}`;
 
-export function fragmentShader(materials:string):string {
+export function fragmentShader(materials:string, detailed=false):string {
   return `#version 300 es
 precision highp float; precision highp int;
 precision highp sampler2DShadow;
-in vec3 vPosition,vColor,vNormal,vLocal;
+in vec3 vPosition,vColor,vNormal,vLocal,vAxisNormal;
+flat in mat3 vAxes;
 in vec2 vUV;
 uniform int uPass,uMaterial;
 uniform sampler2DShadow uDepth;
 uniform sampler2D uReflection,uRefraction;
-uniform float uTime,uRain,uDusk,uSpan,uGrid,uWet,uReduced;
+uniform float uTime,uRain,uDusk,uNight,uSpan,uGrid,uWet,uReduced;
 uniform vec2 uOrigin,uSize,uSun;
 uniform vec4 uBasis;
 out vec4 frag;
+${surfaceGLSL}
 ${materials}
 float visibility(vec3 p, float facing){
   vec2 q=(p.xy-p.z*uSun)/uSpan*.5+.5;
@@ -83,6 +114,12 @@ float shafts(vec3 eye){
   return exposure*.125*distanceInAir*.38;
 }
 void main(){
+  if(uPass==3){
+    float r=dot(vUV,vUV);
+    float halo=.67*exp(-5.*r)+.33*exp(-31.*r);
+    frag=vec4(vColor,halo*(.095+.34*uNight+.09*uDusk));
+    return;
+  }
   if(uPass==2 && vPosition.z<.003)discard;
   vec3 p=vPosition+vec3(uOrigin,0.);
   vec3 n=uMaterial==3?vec3(0,0,1):normalize(vNormal);
@@ -90,53 +127,53 @@ void main(){
   vec3 eye=vec3(uBasis.xy*uBasis.w,uBasis.z);
   float facing=dot(n,sun);
   float shade=visibility(vPosition,facing);
-  float diffuse=max(0.,facing);
   vec3 base=vColor;
-  float opacity=1.;
-  if(uMaterial==1){
-    // Transmitted light on the back of a thin leaf. Fine veins diminish at distance.
-    diffuse=.28+.72*abs(facing);
-    if(vUV.y>0.){
-      float rib=abs(vUV.x-.5);
-      float vein=abs(fract(10.*vUV.y-3.5*rib)-.5);
-      float strength=1.-smoothstep(.015,.12,fwidth(vUV.y));
-      base*=.93+.15*vUV.y+strength*(.19*(1.-smoothstep(.005,.04,rib))+.075*(1.-smoothstep(.015,.07,vein)));
-    }
-  } else if(uMaterial==2){
-    vec2 grain=vec2(dot(p.xy,vec2(34.,28.)),p.z*5.);
-    float bark=soilNoise(grain+soilNoise(grain*.35)*2.);
-    base*=.68+.48*bark+.20*soilNoise(grain*3.);
-    base=mix(base,vec3(.24,.36,.13),.34*(1.-smoothstep(.06,.44,p.z))*bark);
-  }else if(uMaterial==4)base=groundColor(p,base,vUV);
-  else if(uMaterial==8)base*=.955+.09*soilNoise((vLocal.xy+vLocal.z*.4)*vec2(60.,17.));
+  float opacity=1.,shine=.035,power=24.;
+  if(uMaterial==4)base=groundColor(p,base,vUV,n);
+  ${detailed?'else finish(base,n,shine,power);':`
+  else if(uPass==0&&(uMaterial==1||uMaterial==19)){botanical(base,n);shine=.065;}`}
+  // Transmitted light on the back of a thin leaf.
+  facing=dot(n,sun);
+  float diffuse=(uMaterial==1||uMaterial==19)?.28+.72*abs(facing):max(0.,facing);
   vec3 ambient=mix(vec3(.54,.64,.68),vec3(.78,.85,.84),n.z*.5+.5);
-  vec3 beam=mix(vec3(.55,.48,.32),vec3(.91,.41,.15),uDusk)*(1.-.72*uRain);
+  vec3 sunset=mix(vec3(.55,.48,.32),vec3(.91,.41,.15),uDusk);
+  vec3 beam=mix(sunset,vec3(.12,.29,.54),uNight)*(1.-.72*uRain);
   float ao=mix(.86,1.,smoothstep(-.15,.65,p.z));
   // Large moving pockets of shade break up clearings between crowns.
   float opening=smoothstep(.26,.72,soilNoise((p.xy-p.z*uSun)*.32+vec2(.025,.015)*uTime));
   ambient*=mix(vec3(.69,.79,.88),vec3(.96,.99,1.),shade);
   beam*=mix(.48,1.07,opening);
-  vec3 lit=base*(ambient*ao*(1.-.48*uDusk)+diffuse*shade*beam);
+  ambient*=mix(vec3(1.-.48*uDusk),vec3(.17,.36,.64),uNight);
+  vec3 lit=base*(ambient*ao+diffuse*shade*beam);
   if(uMaterial==4)lit*=vec3(.88,.97,.95);
-  float gloss=pow(max(0.,dot(n,normalize(eye+sun))),24.)*shade;
-  lit+=gloss*(.035+.26*uWet);
+  float gloss=pow(max(0.,dot(n,normalize(eye+sun))),power)*shade;
+  lit+=gloss*(shine+.26*uWet)*mix(vec3(1.),vec3(.37,.66,.9),uNight);
   if(uMaterial==3)lit=waterColor(p,vNormal,lit,vUV,shade).rgb;
   if(uMaterial==5)lit=base*1.24;
+  // Soft transmitted light through thin paper, with dimmer margins.
+  if(uMaterial==20){
+    float lantern=1.-.59*dot(vUV-.5,vUV-.5)*2.;
+    lit+=vec3(.86,.52,.18)*base*lantern*(.38*uDusk+.55*uNight);
+  }
+  if(uMaterial==10){
+    // The red component of a rock's authored pigment marks its heated banks.
+    float heat=smoothstep(.21,.54,vColor.r-vColor.g);
+    lit+=vec3(.35,.079,.018)*heat*(.19+.81*uNight)*base.r;
+  }
   if(uMaterial==9){
     vec2 local=p.xy+vec2(.6*p.z,1.3*p.z+.33*vUV.y);
     float heat=soilNoise(local*8.+vec2(0.,uTime*1.4));
+    // Fractured islands of cooled crust drift down the channel over hot veins.
+    vec2 channel=vec2(local.x*.92,vUV.y*3.8-uTime*.105+.19*heat);
+    float crust=detailMap(map_rock,channel).r;
     float crack=abs(soilNoise(local*19.+vec2(.7,uTime*.75)+heat)-.5);
     lit=mix(vec3(.31,.066,.019),base*1.16,smoothstep(.09,.67,heat));
     lit+=vec3(.92,.78,.21)*(1.-smoothstep(.008,.14,crack))*smoothstep(.2,.81,heat);
-  }
-  if(uMaterial==10){
-    vec2 grain=(p.xy+vec2(.1,.65)*p.z)*7.;
-    float fissure=soilNoise(grain*4.);
-    lit*=.45+.54*soilNoise(grain)+.43*fissure;
-    lit+=vec3(.13,.075,.061)*smoothstep(.55,.78,fissure);
+    lit=mix(lit,vec3(.135,.065,.044),.77*smoothstep(.45,.79,crust+.29*vUV.x-.12*heat));
+    lit+=vec3(.96,.52,.094)*(1.-smoothstep(.11,.38,crust))*heat;
   }
   if(uMaterial==6 || uMaterial==7){
-    lit=base;
+    lit=base*mix(vec3(1.),vec3(.29,.57,.81),uNight);
     opacity=uMaterial==6?.17*(1.-smoothstep(.1,.50,length(vUV-.5))):.33;
   }
   if(uGrid>.5&&(uMaterial==4||uMaterial==3)){
@@ -150,9 +187,14 @@ void main(){
   float fog=(.012+.27*haze+.14*uRain)*(.52+moisture);
   fog+=max(0.,moisture-.51)*(.28+.33*uWet)*(1.-smoothstep(.02,.82,p.z));
   vec3 air=mix(vec3(.62,.81,.77),vec3(.65,.55,.68),uDusk);
+  air=mix(air,vec3(.086,.25,.42),uNight);
   lit=mix(lit,air,fog);
-  if(uPass==0)lit+=mix(vec3(.15,.13,.059),vec3(.26,.11,.06),uDusk)*shafts(eye)*opening*(1.-uRain);
-  lit*=mix(vec3(1.),vec3(.95,.84,1.13),uDusk);
+  vec3 rays=mix(vec3(.15,.13,.059),vec3(.26,.11,.06),uDusk);
+  if(uPass==0)lit+=mix(rays,vec3(.046,.083,.18),uNight)*shafts(eye)*opening*(1.-uRain);
+  if(uMaterial!=5&&uMaterial!=9){
+    lit*=mix(vec3(1.),vec3(.95,.84,1.13),uDusk*(1.-uNight));
+    lit+=uNight*vec3(.013,.022,.061);
+  }
   if(uPass==0 && uMaterial!=5){
     lit*=1.-.09*dot(gl_FragCoord.xy/uSize-.5,gl_FragCoord.xy/uSize-.5)*2.;
   }

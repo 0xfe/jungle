@@ -8,6 +8,7 @@ import type { InfiniteWorld } from '../infinite';
 import { lavaPoint, lavaSegments, type Volcano } from '../volcanoes';
 import { VolcanicWildlifeAgent } from '../agents/volcanic-wildlife';
 import { RISE } from './camera';
+import { stage } from './charring';
 
 const tau = 2 * Math.PI;
 interface Facet {
@@ -98,7 +99,9 @@ function buildCone(world: InfiniteWorld, v: Volcano): Cone {
     const ground = world.heightAt(x,y) / RISE;
     const profile = Math.max(0, 1 - Math.max(0, outward) * 1.39 + .095 * ridge + .091 * (fault-.5));
     const slope = height * profile ** 1.6;
-    const crest = floor + .1 + .24 * (fault-.5) + .09 * ridge;
+    // Raised, broken caldera lip. Wind-scoured layers become progressively
+    // lower toward the valley, with the original cut kept open at its outlet.
+    const crest = floor + .19 + .36 * (fault-.5) + .105 * ridge + .05*(grain-.5);
     const base = ground - .028 + slope + (grain - .55) * (.16 + slope*.036);
     let z = lerp(crest, base, ramp(outward / .14));
     z = lerp(floor, z, ramp((outward+.006) / .029));
@@ -122,8 +125,12 @@ function buildCone(world: InfiniteWorld, v: Volcano): Cone {
     const flow = bank < .04 ? station : Math.max(0, outward);
     const signed = Math.min(side, bank / Math.max(width,.08));
     const heat = 1 - ramp(signed * .44);
-    const ash = 40 + 44 * fault + 35 * grain + 25 * ridge;
-    const pigment: Point = [ash + heat*99 + 19*fault, ash*.84 - heat*15, ash*.89 - heat*21];
+    // Mineral bands follow tilted strata rather than tracking the triangles.
+    const layer = noise(2.1*dx+dy, 14*z+1.1*dy+grain*.6,v.form+58);
+    const sulfur = stage(layer,.63,.84) * stage(radius,.14,.23);
+    const ash = 29 + 37*fault + 31*grain + 19*ridge + 23*layer;
+    const pigment: Point = [ash + heat*99 + 20*fault + 38*sulfur,
+      ash*.84 - heat*15 + 24*sulfur, ash*.9 - heat*21 + 5*sulfur];
     return { p: [dx,dy,z], bank: signed, flow, pigment };
   }
 
@@ -165,23 +172,38 @@ const plume = ashPatch();
  * keyed to the site, so visiting a second volcano never resets an eruption. */
 function eruption(scene: Scene, cone: Cone, v: Volcano) {
   const time = scene.time;
-  for (let i = 0; i < CONFIG.world.volcanoes.lavaSmoke * 3; i++) {
+  // Vents breathe in irregular groups. Evaluate at birth so the gas and
+  // tephra already in flight keep their trajectory across pulse boundaries.
+  function pulse(birth:number) {
+    const cycle=(birth+v.phase)/8.5,slot=Math.floor(cycle);
+    const phase=(cycle-slot)*8.5;
+    return (.36+.64*hash(slot,v.form,v.phase))*stage(phase,0,.6)*(1-stage(phase,.65,2.1));
+  }
+  for (let i = 0; i < CONFIG.world.volcanoes.lavaSmoke * 5; i++) {
     const seed = hash(i,4,v.phase);
     const t = (time * .27 + seed) % 1, a = i * 2.4 + .39 * time;
-    const x = v.x + .23*Math.cos(a) + 1.13*t*t;
-    const y = v.y + .22*Math.sin(a) - .39*t;
-    const s = (.29 + .92*t) * Math.sin(Math.PI*t)**.39;
-    const p: Point = [x,y,cone.floor + .07 + 1.92*t];
-    const smoky = i%2 ? 0x9a8b83 : 0x5d5257;
-    scene.add(plume,p,[s,1,s*1.43],[.19,0,a],t < .13 ? 0xf68c49 : smoky,'mist');
+    const pressure=pulse(time-t/.27);
+    const eddy=.17+.19*t;
+    const x = v.x + eddy*Math.cos(a+4*t) + 1.13*t*t;
+    const y = v.y + eddy*Math.sin(a+4*t) - .39*t;
+    const s = (.31 + .95*t + .29*pressure) * Math.sin(Math.PI*t)**.39;
+    const p: Point = [x,y,cone.floor + .07 + (1.92+.8*pressure)*t];
+    const shade=(i%2 ? 149 : 97)-38*pressure;
+    const glow=1-stage(t,.03,.23);
+    scene.add(plume,p,[s,1,s*1.43],[.19,0,a],
+      [shade+glow*116,shade*.94+glow*33,shade*.96-glow*30],'mist');
   }
   for (let i=0; i<34; i++) {
     const t = (time * .8 + hash(i,5,v.phase))%1;
-    const a = tau * hash(i,7,v.phase), r = (.18 + .64 * hash(i,9,v.phase))*t;
-    const z = cone.floor + (1.9 + 2.1*hash(i,11,v.phase))*t - 4.28*t*t;
-    const size = .008 + .019*hash(i,8,v.phase);
+    const pressure=pulse(time-t/.8),power=.73+.94*pressure;
+    const a = tau * hash(i,7,v.phase), r = (.18 + .69 * hash(i,9,v.phase))*t*power;
+    const speed=(1.9 + 1.82*hash(i,11,v.phase))*power;
+    const z = cone.floor + speed*t - 6.4*t*t;
+    const size = (.008 + .019*hash(i,8,v.phase))*(1+pressure)*(1-stage(t,.75,1));
+    if(z<cone.floor-1.2||size<.001)continue;
+    const stone=t>.42&&i%3===0;
     scene.oval([v.x + r*Math.cos(a), v.y + r*Math.sin(a), z],
-      [size,size,size*1.42], i%3 ? 0xffab19 : 0xffe876,undefined,'glow',5);
+      [size,size,size*1.42],stone?0x60352b:i%3?0xffab19:0xffe876,[i,8*t,a],stone?'rock':'glow',5);
   }
   for (let i=0; i<CONFIG.world.volcanoes.lavaParticles; i++) {
     const t = (time * CONFIG.world.volcanoes.lavaFlowSpeed + hash(i,18,v.phase))%1;
@@ -190,8 +212,14 @@ function eruption(scene: Scene, cone: Cone, v: Volcano) {
     const x=p.x+offset*p.normalX, y=p.y+offset*p.normalY;
     const z=cone.elevation(x,y,t);
     const bubble = Math.sin((time*1.93+a*7.4)*Math.PI)**2;
-    const r = .012 + .027 * bubble;
-    scene.oval([x,y,z+.01],[r,r,r*.7],i%5 ? 0xffad15 : 0x99341b,undefined,'glow',6);
+    const r = .004 + .016 * bubble;
+    // The dark upper layer rafts downstream, rotating in the calmer pool.
+    // Keep the upstream end narrow and the ground-level pool partly exposed.
+    if(i%4===0){
+      const crust=(.02+.052*a)*stage(t,0,.09)*(1-stage(t,.9,1));
+      if(crust>.001)scene.oval([x,y,z+.009],[crust,crust*.63,crust*.32],0x4f2c2a,
+        [0,1.03*(1-stage(t,.53,.73)),Math.atan2(-p.normalX,p.normalY)+a*2*t],'rock',6);
+    } else scene.oval([x,y,z+.005],[r,r,r*.7],0xff7515,undefined,'glow',6);
     if (i%7 === 0) {
       const age = (time*.65+a)%1, size=.34*Math.sin(age*Math.PI);
       scene.add(plume,[x+.18*age,y,z+.38*age],[size,1,size],[0,0,-.8],0xb9a196,'mist');
@@ -219,30 +247,64 @@ export function volcano(scene: Scene, world: InfiniteWorld, v: Volcano, active: 
   if (active) eruption(scene,cone,v);
 }
 
-/** Match the established encounter clock and the ash left at a previous contact. */
-export function drawAsh(scene: Scene, world: InfiniteWorld, alpha: number) {
-  for (const actor of world.agents) {
-    if (!(actor instanceof VolcanicWildlifeAgent)) continue;
-    if (actor.ashRemaining > 0) {
-      const {ashX:x,ashY:y}=actor;
-      const radius=.17*Math.min(1,actor.ashRemaining/8);
-      scene.oval([x,y,world.heightAt(x,y)/RISE+.012],[radius,radius,.018],0x413938,undefined,'rock',8);
+/** Powder collects on top of the molten surface instead of inside the ground. */
+function deposit(scene:Scene,world:InfiniteWorld,x:number,y:number,amount:number) {
+  if(amount<=.001||!scene.visible(x,y,.12,.45))return;
+  const z=world.heightAt(x,y)/RISE+.046;
+  for(let i=0;i<12;i++){
+    const radius=i===0?.13:.03+.035*hash(i,17,world.seed);
+    const r=amount*radius,a=i*2.4,d=.045*Math.sqrt(i);
+    scene.oval([x+d*Math.cos(a),y+d*Math.sin(a),z],
+      [r,r*.88,r*.22],i%3===1?0x7d716a:0x3e3433,[0,0,a],'rock',6);
+  }
+}
+
+/** Flame tongues follow a moving hot front. A few embers ride the same draft
+ * as the smoke, outlasting the tips without obscuring the dark silhouette. */
+function contact(scene:Scene,world:InfiniteWorld,actor:VolcanicWildlifeAgent,t:number) {
+  const {x,y,heading,size}=actor;
+  if(!scene.visible(x,y,.35,1.5))return;
+  const progress=t/CONFIG.world.volcanoes.burnSeconds;
+  const z=world.heightAt(x,y)/RISE+.04;
+  const strength=stage(progress,0,.13)*(1-stage(progress,.3,.59));
+  deposit(scene,world,x,y,stage(progress,.69,.95));
+  const up=actor.kind==='giraffe'?1.42:1;
+  for(let i=0;i<16;i++){
+    const angle=i*2.4,swirl=Math.sin(12*t+angle);
+    const forward=Math.sin(angle)*.144*size,across=Math.cos(angle)*.063*size;
+    const px=x+Math.cos(heading)*forward-Math.sin(heading)*across;
+    const py=y+Math.sin(heading)*forward+Math.cos(heading)*across;
+    const height=(.17+.11*hash(i,6,world.seed)+.068*swirl)*strength*up*size;
+    if(height>.002) {
+      const start:Point=[px,py,z];
+      const middle:Point=[px+.014*swirl,py+.013*Math.cos(angle+7*t),z+height*.36];
+      const curl:Point=[px+.023*Math.sin(10*t+angle),py+.025*swirl,z+height*.72];
+      const tip:Point=[px+.017+.029*Math.sin(14*t+angle),py+.036*swirl,z+height];
+      const f=.016*strength*(.83+.23*swirl);
+      scene.limb(start,middle,f,0xff8f16,.75,'glow',6);
+      scene.limb(middle,curl,f*.75,0xff5812,.5,'glow',6);
+      scene.limb(curl,tip,f*.375,0xe43c0f,0,'glow',6);
+      scene.add(plume,middle,[.089*strength,1,height*.94],[.06,0,angle],0xff8b16,'mist');
     }
-    const {x,y}=actor;
-    if (!scene.visible(x,y,.3,1)) continue;
-    const t=lerp(actor.previousElapsed,actor.elapsed,alpha);
-    const z=world.heightAt(x,y)/RISE;
-    if (actor.phase==='burn') {
-      const life=clamp(1-t/CONFIG.world.volcanoes.burnSeconds,0,1);
-      for(let i=0;i<6;i++){
-        const h=life*(.28+.11*Math.sin(t*18+i));
-        const p:Point=[x+.08*Math.sin(i*2.4),y+.08*Math.cos(i*2.4),z+.05];
-        scene.limb(p,[p[0]+.03,p[1],p[2]+h],.06*life,0xff9322,0,'lava');
-      }
-    } else if (actor.phase==='waiting'&&t<1.6){
-      const size=.48*Math.sin(t/1.6*Math.PI);
-      for(let i=0;i<6;i++)scene.add(plume,[x+.19*Math.sin(i),y+.19*Math.cos(i),z+.16+.3*t],
-        [size,1,size],[0,0,i*2.4],0x958785,'mist');
+    const age=(t*.76+hash(i,8,world.seed))%1;
+    const flame=stage(progress,0,.22)*(1-stage(progress,.38,.71));
+    if(flame>.01){
+      const r=.008*flame*Math.sin(Math.PI*age);
+      scene.oval([px+.11*age*age,py+.024*swirl,z+(.23+.28*age)*up],
+        [r,r,r*1.48],0xffaf13,undefined,'glow',4);
     }
+    const haze=stage(progress,.06,.23)*(1-stage(progress,.75,1));
+    const width=(.18+.26*age)*Math.sin(Math.PI*age)*haze;
+    if(width>.001)scene.add(plume,[px+.26*age*age,py+.059*Math.sin(t+angle),z+.07+.61*age],
+      [width,1,width*1.3],[.11,0,angle],progress>.57?0x948881:0x5d5254,'mist');
+  }
+}
+
+/** Reuse the encounter's serialized ash clock even after a hidden replacement. */
+export function drawAsh(scene:Scene,world:InfiniteWorld,alpha:number) {
+  for(const actor of world.agents){
+    if(!(actor instanceof VolcanicWildlifeAgent))continue;
+    if(actor.ashRemaining>0)deposit(scene,world,actor.ashX,actor.ashY,Math.min(1,actor.ashRemaining/8));
+    if(actor.phase==='burn')contact(scene,world,actor,lerp(actor.previousElapsed,actor.elapsed,alpha));
   }
 }

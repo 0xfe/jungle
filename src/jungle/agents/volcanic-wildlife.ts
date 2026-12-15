@@ -10,6 +10,8 @@ import { EcologicalAgent } from './ecological-base';
 import { habitatAllows } from '../ecology';
 import type { AgentRegistry } from '../../agents';
 
+/** The ash clock survives offscreen replacement, unlike the waiting phase. */
+export const ASH_SECONDS = 60;
 export type VolcanicAnimal=DeerAgent|WildlifeAgent;
 export interface VolcanoApproach { x:number; y:number; slot:number }
 export interface VolcanoEnvironment extends AgentEnvironment { approaches?:ReadonlyMap<string,VolcanoApproach>; spawnHidden?(x:number,y:number):boolean }
@@ -43,7 +45,7 @@ export class VolcanicWildlifeAgent implements Agent {
     this.escapeRetry=Math.max(0,this.escapeRetry-dt);this.respawnRetry=Math.max(0,this.respawnRetry-dt);
     this.previousElapsed=this.elapsed;this.elapsed+=dt;this.ashRemaining=Math.max(0,this.ashRemaining-dt);
     if(this.phase==='burn'){
-      if(this.elapsed>=CONFIG.world.volcanoes.burnSeconds){this.phase='waiting';this.elapsed=0;this.previousElapsed=0;this.ashX=a.x;this.ashY=a.y;this.ashRemaining=60;}
+      if(this.elapsed>=CONFIG.world.volcanoes.burnSeconds){this.phase='waiting';this.elapsed=0;this.previousElapsed=0;this.ashX=a.x;this.ashY=a.y;this.ashRemaining=ASH_SECONDS;}
       return;
     }
     if(this.phase==='waiting'){

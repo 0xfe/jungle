@@ -6,6 +6,14 @@ Press **U** (or its Help command) to find an actual generated spacecraft clearin
 
 **Shift+U** (also a Help button) cycles **saucer → lander → scout**, calling the selected design immediately and resuming a paused simulation. It searches only active chunks for safe dry ground, centers the camera and stops automatic travel. If that design is already visiting, the command focuses it without resetting its animation or crew. Otherwise it searches for a new site or reuses a waiting ship of that design. Other visiting crews continue normally; each owner chunk still has at most one ship. Failed calls do not advance the design selector. The selector belongs to the page controls, not saved world behavior. Explicit calls also work with animal life set to zero. If there is no safe site, the command explains that you should move toward a dry clearing. Called encounters use the usual landing aborts, crews, chunk sleep and checkpoints.
 
+## Boarding in 3D
+
+A manual call orients the new ship so the ramp is visible from the current camera. Orbit around it to see the hull occlude the crew. Natural landings keep their seeded orientation.
+
+All three hulls have an opening cut through the forward panels, a recessed airlock, sliding doors and an extending ramp. Crew leave the cabin 1.35 seconds apart. Each walks along the centerline before choosing an exploration sector. Both feet independently sample the deck, ramp and landing surface. Recall brings the nearest explorers back first, and the next visitor waits outside while a climber clears the first tread. A ship can only depart after the last explorer is back inside.
+
+The sprite fallback approximates occlusion at the sill and raises the crew to the height of its baked ramp.
+
 ## Flight effects and voices
 
 Airborne ships have a quiet stereo propulsion hum with soft beating harmonics and a faint, gently swept high whistle. Their engine glow flickers gently, with faint expanding, trembling rings suggesting warped space. These are translucent geometry effects, not a screen-space refraction shader: they share painter ordering and canopy occlusion across Memory, Canvas and WebGL, with no new atlas pixels or render targets. At most 96 small quads are added per visible airborne craft. The field fades at touchdown and departure height; simulation presentation time freezes it when paused.
@@ -40,7 +48,7 @@ World schema **22**, agent schema **18** reject older checkpoints. State include
 
 The built-in image-generation tool created the retained concept sheet [`space-visitors-reference.png`](../assets/source/space-visitors-reference.png). The exact prompt and tool provenance are in [`space-visitors-prompts.json`](../assets/space-visitors-prompts.json). The source backdrop is retained as generated; it is not used as runtime transparency. Original articulated meshes in [`scripts/art/space-visitors.ts`](../scripts/art/space-visitors.ts) interpret the reference; they are not reconstructed meshes. Six exported OBJ references are retained under `assets/models/`.
 
-Grounded ships and explorers have eight world-space headings; round flight clips add intermediate headings. A grounded ship stores a closed hull plus sparse beacon and opaque hatch/ramp difference overlays, registered to the same ground origin; compositing both reproduces the complete open mesh pixel for pixel. This avoids storing the same hull twice. Explorers share rest, six-phase walking and three-phase inspection clips. The baker preserves clip union bounds and anchors, uses nearest-neighbor logical scaling and fingerprints model/spec/agent/source/provenance inputs and exported outputs. Normal builds remain offline. The single painter-ordered atlas retains the 4096 × 4096 / 64 MiB cap and one-pixel transparent gutters.
+Grounded ships and explorers have eight world-space headings; round flight clips add intermediate headings. A grounded ship stores a closed hull plus sparse beacon and opaque hatch/ramp difference overlays, registered to the same ground origin; compositing both reproduces the complete open mesh pixel for pixel. This avoids storing the same hull twice. Explorers share rest, six-phase walking and three-phase inspection clips. The baker preserves clip union bounds and anchors, uses nearest-neighbor logical scaling and fingerprints model/spec/agent/source/provenance inputs and exported outputs. Normal builds remain offline. The single painter-ordered atlas retains one-pixel transparent gutters. Its [fallback budget](PERFORMANCE.md#atlas-budget) is 256 MiB.
 
 ```sh
 npm run spacecraft:preview

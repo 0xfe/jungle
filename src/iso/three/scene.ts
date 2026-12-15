@@ -1,6 +1,8 @@
 /** Headless interface for a camera-relative frame. Positions use the same units on all axes. */
 import { cylinder, rgb, sphere, type Geometry, type Point, type Tint } from './geometry';
-export type Material='solid'|'leaf'|'bark'|'water'|'ground'|'glow'|'mist'|'rain'|'fur'|'lava'|'rock';
+/** Distinct finish families share geometry and select texture-array layers at draw time. */
+export type Material='solid'|'leaf'|'bark'|'water'|'ground'|'glow'|'mist'|'rain'|'fur'|'lava'|'rock'
+  |'feather'|'hide'|'scale'|'cloth'|'metal'|'timber'|'stone'|'ceramic'|'frond'|'paper';
 export interface Scene {
   readonly time:number;
   /** Backing pixels per horizontal world unit. */

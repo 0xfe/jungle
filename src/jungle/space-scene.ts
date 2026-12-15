@@ -1,3 +1,6 @@
+/** Sprite fallback for landed crews and airborne energy effects. */
+import { AIRLOCK, rampStation } from './boarding';
+import { clamp } from '../iso/math';
 import { SHIP_LIGHT_FRAMES, shipFlightFrame } from './space-animation';
 import { quadBounds, type QuadCorners } from '../iso/quad';
 import type { DrawCommand } from '../iso/render';
@@ -28,11 +31,17 @@ export function composeSpacecraft(a:SpacecraftAgent,sprite:SpritePainter,alpha:n
   if(p.hatch>.5)hull(`${a.id}:hatch`,`ship-${a.kind}-hatch-${direction(a.heading)}`,p.x,p.y,1.5,0,2,opacity,255,p.altitude+vibration);
   for(const crew of a.crew){
     const c=crew.presentation(alpha);if(c.visibility<=0)continue;
+    // The old bitmap has no depth buffer. Keep the visitor behind its door
+    // until it crosses the sill, then follow the baked ramp to the ground.
+    const d=rampStation(c.x,c.y,a.x,a.y,a.heading);
+    const opacity=c.visibility*clamp((d-AIRLOCK.threshold+.055)/.11,0,1);
+    if(!opacity)continue;
+    const lift=9*clamp((.59-d)/(.59-AIRLOCK.threshold),0,1);
     const clip=crew.speed>.001?'walk':crew.state==='inspect'?'inspect':'rest';
     const phase=clip==='walk'?c.gait:c.gesture,count=VISITOR_CLIPS[clip];
     const frame=Math.floor(((phase%1)+1)%1*count);
-    sprite(`${crew.id}:shadow`,'shadow',c.x,c.y,.17*crew.size,0,1,.2*c.visibility);
-    sprite(crew.id,`alien-${SPACE_SPECS[a.kind].alien}-${clip}-${direction(c.heading)}`,c.x,c.y,1.7*crew.size,frame,2,c.visibility,[255,237,218][crew.role]);
+    sprite(`${crew.id}:shadow`,'shadow',c.x,c.y,.17*crew.size,0,1,.2*opacity);
+    sprite(crew.id,`alien-${SPACE_SPECS[a.kind].alien}-${clip}-${direction(c.heading)}`,c.x,c.y,1.7*crew.size,frame,2,opacity,[255,237,218][crew.role],lift);
   }
 }
 

@@ -105,7 +105,7 @@ export function composeScene(world: World, atlas: AtlasManifest, view: View, alp
     const d = sampleDeer(deer, alpha);
     const mask = atlas.sprites.shadow?.frames[0];
     if (mask) drawWildlifeShadow({ commands, screen, width: view.width, height: view.height, mask, scale: fit,
-      light: world.weather === 'sun' ? 1 : world.weather === 'rain' ? 0 : .22, dusk: Number(world.weather === 'dusk') },
+      light: world.weather === 'sun' ? 1 : world.weather === 'rain' ? 0 : .22, dusk: Number((world.weather === 'dusk' || world.weather === 'night')) },
       { ...d, id: deer.id, kind: 'deer', size: deer.size, action: d.state, phase: d.gait, resting: deer.repose?.active });
 
     if(deer.repose.active){
@@ -128,10 +128,11 @@ export function composeScene(world: World, atlas: AtlasManifest, view: View, alp
   for (let i = 0; i < 18; i++) {
     const t = time * .13 + i * 13.2;
     const p = screen(.15 + hash(i, 9, world.seed) * (WORLD_SIZE.width - .3), .15 + hash(i, 3, world.seed) * (WORLD_SIZE.height - .3));
-    const alpha = (world.weather === 'dusk' ? .85 : .45) * (.4 + .6 * Math.sin(t * 3) ** 2);
+    const alpha = ((world.weather === 'dusk' || world.weather === 'night') ? .85 : .45) * (.4 + .6 * Math.sin(t * 3) ** 2);
     rect(`mote-${i}`, p.x + Math.sin(t) * 13 * fit, p.y - (15 + Math.cos(t * .6) * 12) * fit, fit * 1.5, fit, '#e9ea9e', alpha, 3);
   }
-  if (world.weather === 'dusk') rect('dusk-tint', 0, 0, view.width, view.height, '#302047', .27, 4);
+  if (world.weather === 'night') rect('night', 0, 0, view.width, view.height, '#0c2951', .46, 4);
+  if (world.weather === 'dusk' || world.weather === 'night') rect('dusk-tint', 0, 0, view.width, view.height, '#302047', .27, 4);
   if (world.weather === 'rain') {
     rect('rain-tint', 0, 0, view.width, view.height, '#16354d', .15, 4);
     for (let i = 0; i < 95; i++) {

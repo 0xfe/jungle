@@ -6,7 +6,7 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 | --- | --- |
 | `weather` | Manual and automatic fades, episode length, drying time and rain contact timing per 2 × 2 tile cell. See [weather timing](WEATHER.md). |
 | `startup` | Randomize seed on browser load, deterministic fallback seed, preset, weather, pause/reduced-motion handling, quiet visits, initial menu visibility and regrowth seed increment |
-| `camera` | Initial/min/max zoom, zoom steps, opening hold, automatic drift, idle resume delay, direct visit radius, keyboard speeds, easing and grid overlay |
+| `camera` | Initial/min/max zoom, zoom steps, automatic travel, yaw and elevation ranges, idle resume delay, direct visit radius, keyboard speeds, easing and grid overlay |
 | `world.settings` / `limits` | Landscape/animal slider defaults and maximum values |
 | `world.opening` | Scouting radius and candidate limit, density fractions and transition radii |
 | `world.rivers` | Pond spacing, channel half-width and downstream speed; water zero disables the network |
@@ -23,7 +23,7 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 
 A URL seed/position override still takes precedence, and `?renderer=canvas` can force Canvas. Sliders and keyboard controls override defaults for the current page only. Resetting world settings restores `CONFIG.world.settings`. Home restores the requested coordinates and zoom, or the chosen opening and default zoom. Reduced motion keeps automatic travel off on Home. `camera.driftResumeSeconds` defaults to 3: navigation delays drift without overriding P or Pause. Pinch zoom shares the same zoom bounds as buttons and the wheel. The config is build-time source, not a live settings store.
 
-The [opening search](JOURNEY.md) checks at most `(2 × searchRadius)²` chunks and inspects `searchLimit` plant layouts. The defaults are 3 and 3. Either can be zero to use the original landmark. `camera.openingSeconds` is 24 seconds of simulation. `camera.driftSpeed` is 8 CSS pixels per second. Manual navigation remains available during a hold.
+The [opening search](JOURNEY.md) checks at most `(2 × searchRadius)²` chunks and inspects `searchLimit` plant layouts. The defaults are 3 and 3. Either can be zero to use the original landmark. `camera.driftSpeed` averages 8 CSS pixels per second. `driftYaw` and `driftElevation` are in degrees and `driftPeriod` is the primary sweep in seconds.
 
 `startup.quietVisit` defaults to false. `?quiet=1` requests a quiet visit from the first frame. `?quiet=0` explicitly disables it. **Q** changes the preference for this page. A requested spacecraft or volcano is visible until Home, another visit or travel beyond `camera.visitRadius` (8 tiles). The simulation, generation sliders and local sanctuary music are unchanged.
 
@@ -79,11 +79,11 @@ Current sound, input, bears/zebras, giraffe proportions, elephant sampling, shar
 
 `CONFIG.world.volcanoes` controls eligible-cell spacing (tiles), acceptance fraction, outer-belt whole-group animal boost, contact threshold, burn duration and minimum replacement delay (seconds). Spacing/frequency alter the generator and require a new world; shader/material geometry, type 63, and codec layouts remain invariants. See [volcanoes](VOLCANOES.md).
 
-`CONFIG.world.spacecraft` controls the rare per-chunk candidate frequency and initial-arrival, repeat-visit and investigation time ranges (active seconds). Terrain/clearance still decide admission. Rebuild after changes; frequency changes need a new world and generator version. Current world/agent schemas are **22/18**; see [spacecraft](SPACECRAFT.md).
+`CONFIG.world.spacecraft` controls the rare per-chunk candidate frequency and initial-arrival, repeat-visit and investigation time ranges (active seconds). Terrain/clearance still decide admission. Rebuild after changes; frequency changes need a new world and generator version. See [spacecraft](SPACECRAFT.md) for the live airlock and the retained fallback sprites.
 
 Volcanic presentation also exposes `lavaFlowSpeed` (river travel cycles/second, 0.1), `lavaParticles` (64 ground pixel trails) and `lavaSmoke` (8 wisps per ground/slope surface). The shorter source-registered slope trails cycle 5–8 times faster than the river. These affect presentation only; they do not alter contact geometry or checkpoint layouts.
 
-Volcanic encounters use `encounterMinSeconds` / `encounterMaxSeconds` (10 / 20) for per-site nomination opportunities, `approachSeconds` (16) to bound the walking trip, and `encounterContactSeconds` (0.1) for a nominee's ignition delay after touching hot lava. Ordinary wildlife keeps avoidance, with a 0.12-second `contactSeconds` threshold on hot contact. `burnSeconds` (0.45) controls the planted flame flash before the expanding smoke puff and ash. Cadence depends on available walkers and valid routes; replacements still require off-screen ground.
+Volcanic encounters use `encounterMinSeconds` / `encounterMaxSeconds` (10 / 20) for per-site nomination opportunities, `approachSeconds` (16) to bound the walking trip, and `encounterContactSeconds` (0.1) for a nominee's ignition delay after touching hot lava. Ordinary wildlife keeps avoidance, with a 0.12-second `contactSeconds` threshold on hot contact. `burnSeconds` (6.5) sets the duration of charring and disintegration. `cooldownSeconds` (18) sets the minimum rest after a burn before a new nomination. Cadence depends on available walkers and valid routes; replacements still require off-screen ground.
 
 Spacecraft audio uses `audio.sounds.hover` (flight-only soft propulsion loop) and `audio.sounds.alien` (exploration chatter). Both use the wildlife slider and the existing `SoundTuning` controls. Hover ignores `intervalScale` because it loops; alien uses it for per-explorer phrase spacing. These presentation-only settings do not change encounter codecs or behavior RNG.
 

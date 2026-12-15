@@ -1,7 +1,8 @@
 /** World-space sanctuary, bell motion, visiting hulls and continuously flowing volcanic channels. */
-import { spacecraftMesh } from '../../../scripts/art/space-visitors';
+import { drawAirlock, openHull } from './airlock';
+import { supportZ } from './wildlife-rig';
 import { Geometry, type Point } from '../../iso/three/geometry';
-import type { Scene } from '../../iso/three/scene';
+import type { Material, Scene } from '../../iso/three/scene';
 import type { InfiniteWorld } from '../infinite';
 import type { QuietVisit } from '../visit';
 import { SpacecraftAgent } from '../agents/spacecraft';
@@ -10,25 +11,16 @@ import type { ZenSite } from '../zen-sites';
 import { drawAsh, volcano } from './volcanic';
 import { RISE } from './camera';
 
-/** Reuse authored hull triangles, retaining colors, vertex normals and moving ramp states. */
-const hulls=new Map<string,Geometry>();
+/** Ease out the bank and rotation on final approach so the door meets the deck. */
 function drawShip(scene:Scene,world:InfiniteWorld,ship:SpacecraftAgent,alpha:number){
   if(ship.state==='waiting')return;
-  const {x,y,altitude,hatch}=ship.presentation(alpha),z=(world.heightAt(x,y)+altitude)/RISE;
+  const {x,y,altitude,hatch}=ship.presentation(alpha),z=supportZ(world,x,y)+altitude/RISE;
   if(!scene.visible(x,y,z,.95))return;
-  const beacon=Math.floor(scene.time*4)%3, key=ship.kind+'/'+(hatch>.5)+'/'+beacon;
-  let hull=hulls.get(key);
-  if(!hull){
-    hull=new Geometry();
-    for(const tri of spacecraftMesh(ship.kind,hatch>.5,beacon)){
-      const [a,b,c]=tri.vertices;
-      hull.face(hull.vertex(a.position,a.normal,tri.color),hull.vertex(b.position,b.normal,tri.color),hull.vertex(c.position,c.normal,tri.color));
-    }
-    hulls.set(key,hull);
-  }
-  const flying=altitude>10,bank=flying?Math.sin(3*scene.time)*.12:0;
-  const yaw=ship.heading+(flying&&ship.kind!=='scout'?altitude*.04:0);
-  scene.add(hull,[x,y,z],[.265,.265,.265],[bank,0,yaw]);
+  const hull=openHull(ship.kind,Math.floor(scene.time*4)%3);
+  const flying=altitude>10,bank=Math.min(1,altitude/40)*Math.sin(3*scene.time)*.12;
+  const yaw=ship.heading+(ship.kind==='scout'?0:altitude*.04);
+  scene.add(hull,[x,y,z],undefined,[bank,0,yaw],undefined,'metal');
+  drawAirlock(scene,world,ship,[x,y,z],yaw,bank,hatch,box);
   if(flying)for(let i=0;i<7;i++){
     const a=i*2.4+scene.time*4,t=(scene.time*1.6+i/7)%1;
     scene.oval([x+.11*Math.sin(a),y+.11*Math.cos(a),z-.12*t],[.016,.016,.07*(1-t)],0xa4f9fc,undefined,'glow',5);
@@ -72,14 +64,14 @@ const roof=roofMesh();
 function sanctuary(scene:Scene,world:InfiniteWorld,site:ZenSite){
   const x=site.x+ZEN_TEMPLE.rootX,y=site.y+ZEN_TEMPLE.rootY,z=world.heightAt(x,y)/RISE;
   const red=[0xb13721,0x97311e,0x733129][site.form]!;
-  const block=(dx:number,dy:number,dz:number,w:number,d:number,h:number,color:number)=>
-    scene.add(box,[x+dx,y+dy,z+dz],[w,d,h],undefined,color);
+  const block=(dx:number,dy:number,dz:number,w:number,d:number,h:number,color:number,material:Material='timber')=>
+    scene.add(box,[x+dx,y+dy,z+dz],[w,d,h],undefined,color,material);
   if(scene.visible(x,y,z+1.7,3)){
-    block(0,0,.035,1.8,1.8,.17,0x827357);
-    for(let k=0;k<5;k++) block(.74+.075*k,0,.065-.022*k,.18,.61,.12-.017*k,0xbca17a);
+    block(0,0,.035,1.8,1.8,.17,0x827357,'stone');
+    for(let k=0;k<5;k++) block(.74+.075*k,0,.065-.022*k,.18,.61,.12-.017*k,0xbca17a,'stone');
     for(let tier=0;tier<4;tier++){
       const level=.12+tier*.64,size=1.13-tier*.143,w=size*.535;
-      block(0,0,level+.28,2*w,2*w,.56,0xffd998);
+      block(0,0,level+.28,2*w,2*w,.56,0xffd998,'paper');
       block(0,0,level+.03,2*w+.26,2*w+.26,.075,red);
       block(0,0,level+.54,2*w+.2,2*w+.2,.105,red);
       for(const a of [-1,1]){
@@ -95,22 +87,22 @@ function sanctuary(scene:Scene,world:InfiniteWorld,site:ZenSite){
         for(const b of [-1,1]){
           const p:Point=[x+a*size,y+b*size,z+level+.76];
           const bell:Point=[p[0]+.026*Math.sin(scene.time*1.6+tier),p[1],p[2]-.14];
-          scene.limb(p,bell,.008,0xdaab45);
-          scene.oval(bell,[.032,.032,.044],0xf4b844);
-          scene.limb([x+a*.08,y+b*.08,z+level+1.08],p,.021,0xc89042);
+          scene.limb(p,bell,.008,0xdaab45,1,'metal');
+          scene.oval(bell,[.032,.032,.044],0xf4b844,undefined,'metal');
+          scene.limb([x+a*.08,y+b*.08,z+level+1.08],p,.021,0xc89042,1,'metal');
           scene.oval([x+a*(w+.084),y+b*w*.71,z+level+.36],[.046,.046,.085],0xff8739,undefined,'glow');
         }
       }
-      scene.add(roof,[x,y,z+level+.6],[size,size,.86]);
+      scene.add(roof,[x,y,z+level+.6],[size,size,.86],undefined,undefined,'ceramic');
     }
     block(.65,0,.34,.05,.33,.44,0x41252a);
-    scene.limb([x,y,z+3],[x,y,z+3.85],.045,0x94582e,.25);
-    for(let i=0;i<6;i++)scene.oval([x,y,z+3.18+.095*i],[.14-i*.018,.14-i*.018,.047],0xffca4f);
+    scene.limb([x,y,z+3],[x,y,z+3.85],.045,0x94582e,.25,'metal');
+    for(let i=0;i<6;i++)scene.oval([x,y,z+3.18+.095*i],[.14-i*.018,.14-i*.018,.047],0xffca4f,undefined,'metal');
   }
   for(const p of world.gardenPlants.get(site.id)??[])if(p.kind==='dock'){
-    for(let i=0;i<15;i++)scene.add(box,[p.x,p.y-.62+i*.085,.057],[.55,.081,.038],undefined,i%2?0xb47840:0x975e33);
+    for(let i=0;i<15;i++)scene.add(box,[p.x,p.y-.62+i*.085,.057],[.55,.081,.038],undefined,i%2?0xb47840:0x975e33,'timber');
     for(const a of [-1,1])for(const b of [-1,0,1])
-      scene.limb([p.x+a*.255,p.y+b*.56,-.34],[p.x+a*.255,p.y+b*.56,.16],.033,0x804929);
+      scene.limb([p.x+a*.255,p.y+b*.56,-.34],[p.x+a*.255,p.y+b*.56,.16],.033,0x804929,1,'timber');
   }
 }
 

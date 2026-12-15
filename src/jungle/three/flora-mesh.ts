@@ -25,6 +25,12 @@ export function blade(g: Geometry, root: Point, angle: number, length: number, r
     arch: number, halfWidth: number, color: Tint, detail: Detail, wind: number, flutter = .17): void {
   const dx = Math.cos(angle), dy = Math.sin(angle);
   const intervals = [2, 3, 5][detail]!;
+  // Offset the two margins independently. The root and tip remain exact for
+  // attachments, dripping leaves and contacts at all three levels of detail.
+  const seed = Math.floor(angle * 1007);
+  const form = hash(seed, Math.round(length * 405), 34);
+  const twist = .52 * (form - .5);
+  const shoulder = 1.33 * (hash(seed, 2, 91) - .5);
   const baseColor = blend(color, 0x0a2520, .29);
   const tipColor = blend(color, 0xfff69a, .18);
   let center = g.vertex(root, [0, 0, 1], baseColor, wind, .5, 0);
@@ -42,11 +48,16 @@ export function blade(g: Geometry, root: Point, angle: number, length: number, r
       g.face(center, mid, right);
       break;
     }
-    const w = halfWidth * Math.sin(t * Math.PI) ** .72;
-    const edge = (side: number) => g.vertex(
-      [x - dy * side * w, y + dx * side * w, z - w * .28],
-      [out * dx - dy * side * .36, out * dy + dx * side * .36, up],
-      blend(baseColor, color, t + (side > 0 ? .15 : -.1)), motion, (side + 1) / 2, t);
+    const w = halfWidth * Math.sin(t * Math.PI) ** (.54+.45*form) * (1 + shoulder*(t-.5));
+    const edge = (side: number) => {
+      const nick = hash(seed, j * side, 417);
+      const radius = w * (detail === 2 && nick < .085 ? .68 : .92 + .16 * nick);
+      const fold = .28 + side * twist * t + (nick-.5) * .24;
+      return g.vertex(
+        [x - dy * side * radius, y + dx * side * radius, z - radius * fold],
+        [out * dx - dy * side * fold, out * dy + dx * side * fold, up],
+        blend(baseColor, color, t + (side > 0 ? .15 : -.1)), motion, (side + 1) / 2, t);
+    };
     const l = edge(-1), r = edge(1);
     g.face(left, l, mid);
     g.face(center, mid, r);

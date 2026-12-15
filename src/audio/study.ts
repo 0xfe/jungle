@@ -1,4 +1,5 @@
 /** Deterministic mono sounds for water, weather and wildlife. The sink supplies stereo position. */
+import { surfaceSound } from './detail';
 import type { SoundBuffer } from './synthesis';
 
 /** The heavy stream drip can use a recording. Small impacts share three short PCM buffers. */
@@ -147,5 +148,6 @@ export function synthesizeStudy(kind: StudyKind, sampleRate = 24000, seed = 123)
     : kind === 'drip' ? drip(sampleRate, noise)
     : kind === 'hoof' || kind === 'splash' || kind === 'flutter' ? animalHit(kind, sampleRate, noise)
     : patter(kind, sampleRate, noise);
+  surfaceSound(kind, samples, sampleRate, seed + 3089);
   return { sampleRate, channels: [samples], loop };
 }

@@ -244,7 +244,7 @@ export function drawTerrain(scene: Scene, world: InfiniteWorld, alpha: number, s
     if (patch.water.indices.length) scene.add(patch.water, [x, y, 0], undefined, undefined, undefined, 'water');
     for (const piece of patch.scatter) {
       if (piece.radii[0] * scene.scale < 1.25 || !scene.visible(...piece.point, piece.radii[0])) continue;
-      scene.add(piece.mesh, piece.point, piece.radii, piece.rotation, piece.tint);
+      scene.add(piece.mesh, piece.point, piece.radii, piece.rotation, piece.tint, 'stone');
     }
     for (const tile of chunk.tiles) {
       if (scene.visible(tile.x + .5, tile.y + .5, tile.heights[0] / rise, .89)) visible.push(tile);

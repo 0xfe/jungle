@@ -78,8 +78,8 @@ test('trapped wildlife burns, leaves ash, waits for offscreen space and preserve
   const a=trapped(),blocked={...env,canMove:()=>false};step(a,.2,blocked);assert.equal(a.phase,'burn');assert.equal(a.speed,undefined);
   const clone=jungleAgents.decode(jungleAgents.encode([a]))[0] as VolcanicWildlifeAgent;
   const position={x:a.x,y:a.y,heading:a.heading};
-  step(a,.2,blocked);step(clone,.2,blocked);assert.deepEqual({x:a.x,y:a.y,heading:a.heading},position,'the brief flame flash stays planted');
-  step(a,.3,blocked);step(clone,.3,blocked);assert.equal(a.phase,'waiting');assert.ok(a.ashRemaining>0);assert.deepEqual(jungleAgents.encode([a]),jungleAgents.encode([clone]));
+  step(a,.2,blocked);step(clone,.2,blocked);assert.deepEqual({x:a.x,y:a.y,heading:a.heading},position,'the initial charring stays planted');
+  step(a,CONFIG.world.volcanoes.burnSeconds,blocked);step(clone,CONFIG.world.volcanoes.burnSeconds,blocked);assert.equal(a.phase,'waiting');assert.ok(a.ashRemaining>0);assert.deepEqual(jungleAgents.encode([a]),jungleAgents.encode([clone]));
   step(a,20,{...env,spawnHidden:()=>false});assert.equal(a.phase,'waiting');
   const home={x:a.x,y:a.y};for(let i=0;i<180&&a.phase==='waiting';i++)a.update(dt,env);assert.equal(a.phase,'alive');assert.equal(a.cycles,1);assert.ok(Math.hypot(a.x-home.x,a.y-home.y)>3);
   assert.equal(a.animal.groupId,'volcanic-herd');assert.equal(a.animal.leaderId,a.id);assert.deepEqual(a.animal.target,home);
@@ -251,7 +251,7 @@ test('volcanic nominations are bounded, order-independent and respect blocked pa
   step(selected,8);step(clone,8);assert.deepEqual(jungleAgents.encode([selected]),jungleAgents.encode([clone]));
 });
 
-test('a populated volcano produces roughly one real lava ignition every 10–20 seconds',()=>{
+test('a populated volcano leaves a full quiet interval after each burn',()=>{
   const w=new InfiniteWorld(seed);w.ensure({minX:v.x-8,minY:v.y-8,maxX:v.x+8,maxY:v.y+8});w.spawnHidden=()=>true;
   const wildlife=w.agents.filter(a=>a instanceof VolcanicWildlifeAgent),times:number[]=[];
   for(let tick=0;tick<7200;tick++){
@@ -263,9 +263,9 @@ test('a populated volcano produces roughly one real lava ignition every 10–20 
       }
     }
   }
-  assert.ok(times.length>=6&&times.length<=10,`ignitions in 120 seconds: ${times}`);
-  const mean=(times.at(-1)!-times[0]!)/(times.length-1);
-  assert.ok(mean>=10&&mean<=20,`mean interval ${mean}`);
+  assert.ok(times.length>=2&&times.length<=5,`ignitions in 120 seconds: ${times}`);
+  const minimum=CONFIG.world.volcanoes.burnSeconds+CONFIG.world.volcanoes.cooldownSeconds;
+  for(let i=1;i<times.length;i++)assert.ok(times[i]!-times[i-1]!>=minimum,`burn spacing: ${times}`);
 });
 
 test('quiet visits keep the mountain, reveal only requested eruptions and suppress burning', async () => {

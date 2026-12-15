@@ -6,7 +6,7 @@ import { DeerAgent, PlantAgent, createPlant } from './agents';
 export type { DeerState, DeerSample } from './agents';
 export type Deer = DeerAgent;
 export type Habitat = 'rainforest' | 'flowering' | 'wetland';
-export type Weather = 'sun' | 'rain' | 'dusk';
+export type Weather = 'sun' | 'rain' | 'dusk' | 'night';
 export interface Climate { moisture: number; sunlight: number; wind: number }
 export interface Tile { x: number; y: number; climate: Climate }
 export interface Plant extends Vec2 { id: string; kind: 'tree' | 'plant'; variant: number; phase: number; scale: number }
@@ -73,7 +73,7 @@ export function updateWorld(world: World, dt: number): void {
   let system = systems.get(world); if (!system) { system = new AgentSystem(); systems.set(world, system); }
   system.step([...world.plants.filter((p): p is PlantAgent => p instanceof PlantAgent), ...world.deer], dt, {
     time: world.time,
-    sample: (x, y) => ({ moisture: climateAt(x, y, world.seed).moisture, light: world.weather === 'dusk' ? .25 : .8,
+    sample: (x, y) => ({ moisture: climateAt(x, y, world.seed).moisture, light: world.weather === 'night' ? .06 : world.weather === 'dusk' ? .25 : .8,
       wind: world.weather === 'rain' ? 1.5 : 1, elevation: 0, water: waterAt(x, y, world.habitat) > 0 }),
     canMove: (x, y) => walkable(world, x, y),
   });

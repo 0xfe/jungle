@@ -146,7 +146,8 @@ test('a natural clearing with wildlife at its outer margin completes a full visi
   w.ensure({minX:38,minY:-37,maxX:54,maxY:-21});
   const ship=w.agents.find(a=>a.id==='ship:11:-8') as SpacecraftAgent;assert.ok(ship);
   const seen=new Set<string>();
-  for(let i=0;i<60*90;i++){w.update(1/60);seen.add(ship.state);}
+  // Include the staggered climb back through the airlock after investigation.
+  for(let i=0;i<60*110;i++){w.update(1/60);seen.add(ship.state);}
   assert.ok(seen.has('explore')&&seen.has('board')&&seen.has('depart'));
   assert.equal(ship.landings,1);assert.equal(ship.state,'waiting');assert.equal(ship.crew.length,0);
 });
@@ -192,7 +193,12 @@ test('spacecraft audio follows flight and exploration without touching simulatio
   assert.equal(planner.update(flight,.1,{master:1,ambience:1,wildlife:0}).beds.hover,0);
   assert.equal(new Soundscape({...CONFIG.audio,sounds:{...CONFIG.audio.sounds,hover:{...CONFIG.audio.sounds.hover,enabled:false}}}).update(flight,.1).beds.hover,0);
   let chatter=0;
-  for(let i=0;i<800;i++){w.update(1/60);if(a.state==='explore')break;}
+  // Include the staggered ramp walk. No chatter until every visitor is out.
+  for(let i=0;i<60*25;i++){
+    w.update(1/60);
+    if(a.state==='unload'&&i%30===0)assert.equal(jungleSound(w,a.x,a.y).emitters.length,0);
+    if(a.state==='explore')break;
+  }
   assert.equal(a.state,'explore');const exploring=jungleSound(w,a.x,a.y);assert.equal(exploring.emitters.length,a.crew.length);
   for(let i=0;i<200;i++){const f=planner.update(exploring,.1);assert.equal(f.beds.hover,0);chatter+=f.events.filter(e=>e.kind==='alien').length;assert.ok(f.events.length<=4);}
   assert.ok(chatter>8);assert.equal(planner.update(exploring,.1,undefined,false).events.length,0);

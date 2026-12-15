@@ -72,7 +72,7 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
  const weather = sampleWeather(world, x, y, world.time);
  const scene: SoundScene = {
    x, y, water: total ? water / total : 0, canopy: Math.min(1, trees / CONFIG.audio.canopyTrees),
-   rain: weather.rain, night: weather.dusk, emitters,
+   rain: weather.rain, night: weather.dusk * (.85 + .15 * weather.night), emitters,
  };
  if (study) scene.study = { ...sampleStream(world, x, y, world.time), time: world.time };
  if (spatial) {
@@ -87,6 +87,19 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
    }
    scene.spatial = { time: world.time, sources: riverSources(world, scene, crowns, yaw, field),
      ...habitatSound(x, y, world.seed, world.settings.water, scene.canopy) };
+   for (const vent of world.volcanoes) {
+     if (quiet && quiet.invited !== vent.id) continue;
+     const dx = vent.x - x, dy = vent.y - y, distance = Math.hypot(dx, dy);
+     const reach = Math.max(0, 1 - distance / CONFIG.audio.radius);
+     if (!reach) continue;
+     const occlusion = field?.path(vent, 96).cover ?? 0;
+     const swell = .86 + .14 * Math.sin(vent.phase + world.time * 1.55);
+     const gain = reach * swell * (1 - .45 * occlusion);
+     if (gain > (scene.spatial.lava?.gain ?? 0)) {
+       const pan = clamp(stereoOffset(dx, dy, yaw) / CONFIG.audio.radius, -1, 1);
+       scene.spatial.lava = { id: vent.id, gain, pan };
+     }
+   }
    if (field) {
      scene.spatial.yaw = yaw;
      scene.spatial.reflection = field.reflection;

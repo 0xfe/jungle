@@ -139,8 +139,12 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
     let rgba: DrawCommand['color'] = [...(typeof tint === 'number' ? [255,tint,tint] as const : tint), Math.round(opacity * 255)];
     if (burning && layer === 2) {
       const t = lerp(burning.previousElapsed, burning.elapsed, alpha);
-      const fade = clamp(1 - t / CONFIG.world.volcanoes.burnSeconds, 0, 1);
-      rgba = [110, 75, 65, Math.round(opacity * fade * 255)];
+      // Keep the body visible through the heat front, then erode into ash.
+      const progress = t / CONFIG.world.volcanoes.burnSeconds;
+      const heat = clamp(progress / .48, 0, 1);
+      const fade = clamp((.9 - progress) / .31, 0, 1);
+      rgba = [lerp(rgba[0], 41, heat), lerp(rgba[1], 32, heat), lerp(rgba[2], 30, heat),
+        Math.round(opacity * fade * 255)];
     }
     // Keep the primary command as a stable actor handle and retain all original
     // part numbers. Never change the order of the remaining transparent layers.
@@ -505,6 +509,7 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
         (4 + i * 2) * scale, scale * .6, '#b6ead4', .2 + .2 * Math.sin(t * 1.4 + i) ** 2, 1);
     }
   }
+  if (sky.night > 0) rect('night', 0, 0, view.width, view.height, '#0c2951', .46 * sky.night, 4);
   if (sky.dusk > 0) rect('dusk', 0, 0, view.width, view.height, '#302047', .27 * sky.dusk, 4);
   if (sky.rain > 0) rect('rain-tint', 0, 0, view.width, view.height, '#16354d', .16 * sky.rain, 4);
   world.markRendered(rendered);

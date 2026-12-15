@@ -1,8 +1,10 @@
 /** Three-dimensional folded and extended wing rigs, from canopy birds to pond residents. */
-import { birdPose, feedingBlend } from '../../../scripts/art/pose-tools';
+import { plantedStep } from '../../../scripts/art/gait';
+import { feedingBlend, smooth } from '../../../scripts/art/pose-tools';
 import type { Point } from '../../iso/three/geometry';
 import { TAU } from '../animation';
-import { INK, IVORY, SIDES, between, offset, type Rig } from './wildlife-rig';
+import { liveWingPose, type Airspeed } from './wildlife-flight';
+import { INK, IVORY, SIDES, between, glance, offset, type Rig } from './wildlife-rig';
 
 /** Palette order is body, crown, throat, covert, primary and bill. */
 const plumage = {
@@ -19,39 +21,48 @@ const plumage = {
 export type Bird = keyof typeof plumage;
 
 /** Elbow and wrist fold beside the ribs. Primaries follow the delayed tip flex. */
-function wing(r:Rig, side:number, pose:ReturnType<typeof birdPose>, z:number,
+function wing(r:Rig, side:number, pose:ReturnType<typeof liveWingPose>, z:number,
   span:number, broad:boolean, covert:number, primary:number):void {
-  const {open,stroke,flex,recovery} = pose;
-  const reach = open*(1-.22*recovery);
-  const root:Point = [.095,side*.105,z];
-  const elbow:Point = [-.11+.08*reach,side*(.164+span*.31*reach),z+stroke*span*.255];
-  const wrist:Point = [-.22+.24*reach,side*(.16+(span*.7-.16)*reach),z-.081*(1-open)+stroke*span*.49];
+  const {open,stroke,flex,recovery,bank,brake,trim} = pose;
+  // Rotate the arm and forearm independently. The inner wing shortens in turns
+  // and the wrist sweeps aft on recovery instead of stretching along world Z.
+  const armAngle=.91*stroke+trim+side*bank;
+  const wristAngle=armAngle+.52*flex+.18*recovery;
+  const reach=open*(1-.22*recovery-.16*Math.max(0,-side*bank));
+  const root:Point = [.095,side*.105,z+side*.105*Math.sin(bank)];
+  const elbow=offset(root,-.205+.093*reach,side*(.059+span*.235*reach*Math.cos(armAngle)),
+    span*.235*reach*Math.sin(armAngle));
+  const wrist=offset(elbow,-.11+.182*reach-.069*recovery,
+    side*(span*.345*reach*Math.cos(wristAngle)-.004),span*.345*reach*Math.sin(wristAngle)-.081*(1-open));
   const chord = broad ? .42 : .31;
   const width = broad ? .142 : .094;
   r.span(root,elbow,width,covert,.078);
   r.span(elbow,wrist,width,covert,.066);
-  if (open < .65) r.oval([-.079,side*.142,z-.035],[.238,.067,.146],covert,.14);
-  const count = r.close ? 9 : r.detail || reach > .4 ? 6 : 3;
+  const folded=smooth(1-open);
+  if (folded > .01) r.oval([-.079,side*.142,z-.035],[.238,.067*folded,.146*folded],covert,.14);
+  const count = r.close ? 9 : r.detail || open > .4 ? 6 : 3;
   for (let i=0;i<count;i++) {
     const f=i/(count-1);
     const start=between(elbow,wrist,f);
-    const tip:Point=[
-      start[0]-chord*(.65+.19*f+.21*open*Math.sin(f*Math.PI)),
-      start[1]+side*(open*span*.32*f+.036),
-      start[2]-.049-.06*f*(1-open)+span*f*flex*.48,
-    ];
+    const splay=f*open*span*(.32+.086*brake);
+    const curl=wristAngle+flex*(.45+.6*f)+.07*open*Math.sin(r.clock*7.3-3*f);
+    const tip=offset(start,-chord*(.65+.19*f+.21*open*Math.sin(f*Math.PI)+.16*recovery),
+      side*(splay*Math.cos(curl)+.036),splay*Math.sin(curl)-.049-.06*f*(1-open)+.11*brake);
     const feather = i>=count*.45 ? primary : covert;
     const radius = (.048+span*.038)*(1-.3*f)*Math.max(1,6/count);
-    r.span(start,tip,radius,feather,.022+.014*(1-open));
-    if (r.close) r.span(start,between(start,tip,.61),radius*.86,covert,.033);
+    const twist=-side*(.75*wristAngle+.46*recovery*f);
+    r.span(start,tip,radius,feather,.022+.014*(1-open),twist);
+    if (r.close) r.span(start,between(start,tip,.61),radius*.86,covert,.033,twist);
   }
 }
 
 /** Feet retract on launch and close around either side of the branch on contact. */
 function legs(r:Rig, side:number, tuck:number, z:number, pond:boolean):void {
-  const t = (r.phase + (side>0?.5:0)) % 1;
+  const t = r.phase + (side>0?.5:0);
   const step = r.state === 'walk';
-  const foot:Point = [step?.14*Math.cos(t*TAU):-.133*tuck, side*.075, .034 + tuck*.162 + (step?.07*Math.max(0,-Math.sin(t*TAU)):0)];
+  const stride=step?plantedStep(t,.68,pond?.628:.35,.083):undefined;
+  const x=stride?.fore??-.133*tuck;
+  const foot:Point = [x, side*.075, .034 + tuck*.162 + (stride?stride.lift+r.ground(x,side*.075):0)];
   const feet = pond || step ? 0xdb7d22 : 0x596674;
   r.rod([-.04,side*.064,z-.13],foot,.019,feet);
   if (pond || step) r.oval(offset(foot,.04,0,-.012),[.105,.054,.019],feet);
@@ -65,7 +76,7 @@ function legs(r:Rig, side:number, tuck:number, z:number, pond:boolean):void {
 }
 
 /** Each species carries its own bill silhouette, throat patch and feather colors. */
-export function drawBird(r:Rig, kind:Bird, wet=false):void {
+export function drawBird(r:Rig, kind:Bird, wet=false, velocity?:Airspeed):void {
   let [body,crown,throat,covert,primary,bill]:[number,number,number,number,number,number] = [...plumage[kind]];
   const toucan=kind==='toucan', macaw=kind==='macaw', pelican=kind==='pelican';
   const pond=kind==='duck'||pelican, raptor=kind==='hawk'||kind==='vulture';
@@ -84,50 +95,61 @@ export function drawBird(r:Rig, kind:Bird, wet=false):void {
   if (kind==='kingfisher' && r.form===2) { body=0x347f82; crown=0x188b9e; throat=0xfed49c; }
   if (kind==='seagull' && r.form===2) { body=0xcdba93; crown=0xe2ccab; covert=0x927966; }
   if (toucan) bill=[0xfbb425,0xf18325,0xd7dd46][r.form]!;
-  const pose = birdPose(r.state,r.phase);
+  const pose = liveWingPose(kind,r.state,r.phase,r.clock,velocity);
   const arc = Math.sin(Math.PI*r.phase)**2;
-  const dive = r.state==='dive'?arc:0;
+  const dive = r.state==='dive'?arc*smooth((.57-r.phase)/.17):0;
   const preen = r.state==='preen'||r.state==='groom'?arc:0;
-  const dip = r.state==='dip'?arc:feedingBlend(r.state,r.phase);
-  const z = wet && pond?.091:.36+.011*r.breath+.016*pose.stroke;
+  const dip = r.state==='dip'||r.state==='feed'?arc:feedingBlend(r.state,r.phase);
+  const nod = r.state==='forage'?.064*Math.sin(TAU*r.phase):0;
+  const look = glance(r.clock*1.64)*(1-pose.open)*(1-preen)*(1-dip);
+  const wave = pond && wet ? .018*Math.sin(r.clock*2.41)+.008*Math.cos(r.clock*3.73):0;
+  const z = (wet && pond?.091:.36)+.011*r.breath+pose.heave+wave;
   const head:Point=[
-    .21+.19*dip-.36*preen+.14*dive+.017*Math.sin(r.clock),
-    .135*preen+.016*Math.sin(r.clock*1.71),
-    z + (pelican?.449:pond?.291:.241) - (pelican?.54:pond?.42:.48)*dip-.201*preen-.29*dive,
+    .21+.19*dip-.36*preen+.14*dive+.017*Math.sin(r.clock)-.046*look*look,
+    .135*preen+.016*Math.sin(r.clock*1.71)+.077*look-.065*pose.bank,
+    z + (pelican?.449:pond?.291:.241) - (pelican?.54:pond?.42:.48)*dip-.201*preen-.29*dive
+      +.18*pose.pitch-.59*pose.heave+nod,
   ];
   const length = pond ? .43 : raptor ? .39 : .293;
-  r.oval([0,0,z],[length,pond?.208:.148,.192],body,.17-.48*dive);
+  r.oval([0,0,z],[length,pond?.208:.148,.192],body,.17-.48*dive+pose.pitch,0,pose.bank);
   r.span([.115,0,z-.023],head,pelican?.106:.117,throat);
-  r.oval(head,[.152,.129,.151],crown);
-  const pitch = .035-.73*dip-.95*dive-.45*preen;
-  const beak=(x:number, dz:number):Point=>offset(head,x*Math.cos(pitch)-dz*Math.sin(pitch),0,x*Math.sin(pitch)+dz*Math.cos(pitch));
+  const pitch = .035-.73*dip-.95*dive-.45*preen+.22*pose.pitch+nod;
+  const yaw=.71*look+2.47*preen;
+  r.oval(head,[.152,.129,.151],crown,0,yaw);
+  const beak=(x:number, dz:number):Point=>{
+    const forward=x*Math.cos(pitch)-dz*Math.sin(pitch);
+    return offset(head,forward*Math.cos(yaw),forward*Math.sin(yaw),x*Math.sin(pitch)+dz*Math.cos(pitch));
+  };
   if (toucan) {
     const reach = r.form===2?.49:.546;
-    r.oval(beak(reach*.56,.034),[reach*.473,.096,.109],bill,pitch);
-    r.oval(beak(reach*.57,.072),[reach*.378,.087,.084],0xffcf39,pitch);
-    r.oval(beak(reach*.918,.018),[.081,.061,.076],INK,pitch-.4);
+    r.oval(beak(reach*.56,.034),[reach*.473,.096,.109],bill,pitch,yaw,0,'solid');
+    r.oval(beak(reach*.57,.072),[reach*.378,.087,.084],0xffcf39,pitch,yaw,0,'solid');
+    r.oval(beak(reach*.918,.018),[.081,.061,.076],INK,pitch-.4,yaw,0,'solid');
     r.span(beak(.111,-.047),beak(reach*.963,-.032),.075,0xd56524,.024);
     r.oval([-.19,0,z-.13],[.103,.075,.058],0xec4934);
   } else if (kind==='kingfisher') {
     r.rod(beak(.09,0),beak(.528,-.027),.05,bill,0);
     r.rod(beak(.093,-.019),beak(.441,-.053),.025,0xe47c31,0);
   } else if (pelican) {
-    r.oval(beak(.36,0),[.332,.079,.044],bill,pitch);
-    r.oval(beak(.314,-.076),[.273,.098,.084+.082*dip],0xe8863f,pitch+.12);
+    r.oval(beak(.36,0),[.332,.079,.044],bill,pitch,yaw,0,'solid');
+    r.oval(beak(.314,-.076),[.273,.098,.084+.082*dip],0xe8863f,pitch+.12,yaw,0,'solid');
   } else if (pond||kind==='seagull') {
-    r.oval(beak(.188,-.024),[.144,pond?.093:.046,.041],bill,pitch);
+    r.oval(beak(.188,-.024),[.144,pond?.093:.046,.041],bill,pitch,yaw,0,'solid');
   } else {
-    r.oval(beak(.143,.012),[.095,.082,.095],bill,pitch);
+    r.oval(beak(.143,.012),[.095,.082,.095],bill,pitch,yaw,0,'solid');
     r.rod(beak(.201,-.002),beak(.213,-.119),.04,INK,.25);
   }
   const span = raptor?1.14:kind==='seagull'?.92:macaw?.821:.645;
   for (const side of SIDES) {
-    r.eye(offset(head,.043,side*.116,.04),side,.026,toucan?0x39aca6:macaw?IVORY:0xedaf3f);
+    const eye=offset(head,.043*Math.cos(yaw)-side*.116*Math.sin(yaw),side*.116*Math.cos(yaw)+.043*Math.sin(yaw),.04);
+    r.eye(eye,side,.026,toucan?0x39aca6:macaw?IVORY:0xedaf3f,yaw);
     wing(r,side,pose,z+.061,span,raptor||pond,covert,primary);
     if (!wet || !pond) legs(r,side,pose.tuck,z,pond);
     const tail = macaw?.91:kind==='parakeet'?.748:pond?.54:.583;
-    r.span([-.18,side*.04,z],[-tail,side*(.061+.073*pose.open),z+(pond?.07:-.116)-.069*pose.stroke],
-      raptor?.119:.063,macaw?primary:body,.033);
+    const spread=.061+.073*pose.open+.083*pose.brake;
+    const tip:Point=[-tail,side*spread+.24*pose.bank,
+      z+(pond?.07:-.116)-.069*pose.stroke-.24*pose.pitch+.32*side*pose.bank*spread+.019*r.breath];
+    r.span([-.18,side*.04,z],tip,raptor?.119:.063,macaw?primary:body,.033);
   }
   if (kind==='duck') r.oval(offset(head,-.029,0,-.106),[.11,.106,.037],IVORY);
 }

@@ -19,11 +19,11 @@ npm ci
 npm run dev
 ```
 
-After Play, the camera rests for 24 seconds, then drifts slowly. Press **P** to stay put or **Q** for a quiet visit. Try the [sheltered pond](http://localhost:5174/?seed=2718) or [wooded river](http://localhost:5174/?seed=42) and see [the travel notes](docs/JOURNEY.md).
+The camera travels right as soon as a normal visit loads. It turns and rises gently while sunlight, rain, dusk and moonlight pass through the forest. Press **P** to stay put or **Q** for a quiet visit. Try the [sheltered pond](http://localhost:5174/?seed=2718) or [wooded river](http://localhost:5174/?seed=42) and see [the travel notes](docs/JOURNEY.md).
 
 Try the [after-rain stream study](http://localhost:5174/?study=stream&seed=2718&x=-99.73&y=81.34) locally. Press **Play** and let the camera stay still. See [the study notes](docs/STREAM-STUDY.md) for captures and [the immersion plan](docs/IMMERSION.md) for what comes next.
 
-Open **http://localhost:5174** for the full-screen jungle. Once loading finishes, click the centered **Play** button to start with sound on (desktop and mobile). Until then, the scene and its controls stay still. **Click the jungle or press Enter / Return to show or hide the compact bottom menu.** After Play, only the mute button is visible initially, in the top right. Tap the scene on touchscreens to show or hide the menu; double-tap to show it. The GitHub icon opens the [official repository](https://github.com/0xfe/jungle) in a new tab. The menu fades after 3 seconds unused and stays visible while Settings or Help is open; `?` opens Help even while the menu is hidden. This builds assets/code and starts a local static server. It doesn't watch files: rebuild and refresh after edits. Use `PORT=8080 npm run serve` for another port.
+Open **http://localhost:5174** for the full-screen jungle. Press **Play** for sound and controls. Fixed studies and reduced-motion visits wait for Play and start with automatic travel off. **Click the jungle or press Enter / Return to show or hide the compact bottom menu.** After Play, only the mute button is visible initially, in the top right. Tap the scene on touchscreens to show or hide the menu; double-tap to show it. The GitHub icon opens the [official repository](https://github.com/0xfe/jungle) in a new tab. The menu fades after 3 seconds unused and stays visible while Settings or Help is open; `?` opens Help even while the menu is hidden. This builds assets/code and starts a local static server. It doesn't watch files: rebuild and refresh after edits. Use `PORT=8080 npm run serve` for another port.
 
 ```sh
 npm run build          # deterministic assets, typecheck, bundle → dist/
@@ -68,7 +68,7 @@ The browser console prints a startup banner and repository link, followed by an 
 | Shift + arrows / WASD | Travel faster |
 | `J` | Cycle all 25 animal habitats; briefly pause camera drift (whales surface intermittently) |
 | `N` | Visit dry scrub, meadow, lake, forest, then a stream |
-| `V` | Visit the nearest rare active volcano |
+| `V` | Hold at an active volcano until travel resumes with P |
 | `Shift+U` | Cycle saucer → lander → scout; call or visit that design (resumes simulation) |
 | `U` | Watch a rare spacecraft clearing; stops drift until P resumes it |
 | `O` / Settings | With overlays visible: adjust vegetation, wildlife, water, lake size, clearings, hills and sound |
@@ -77,10 +77,10 @@ The browser console prints a startup banner and repository link, followed by an 
 | `?` | Open Help, even with the menu hidden: FPS, per-stage CPU timing, world/cache/memory statistics and expanded, tappable keyboard commands |
 | `R` | Generate a new seeded world |
 | `1` / `2` / `3` | Rainforest / flowering / wetland preset |
-| `T` / `Shift+T` | Choose rain, dusk or sun / restore automatic weather |
+| `T` / `Shift+T` | Choose rain, dusk, night or sun / restore automatic weather |
 | `Q` | Toggle quiet visits. Direct visits still work. |
 | `Space` | Pause or resume simulation and automatic travel |
-| `P` | Toggle slow one-way camera drift |
+| `P` | Stop or resume the moving camera and resume automatic weather when starting travel |
 | `+` / `−` / mouse wheel / pinch | Zoom from 65% to 400% |
 | `[` / `]` | Orbit left or right in 3D |
 | `,` / `.` | Lower or raise the 3D camera |

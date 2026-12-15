@@ -4,7 +4,7 @@ import { CONFIG } from '../../config';
 import { AnimalContacts } from '../animal-contacts';
 import { quietAction,type QuietAction } from '../animal-actions';
 import { Repose } from '../../agents/repose';
-import { BIRD_FLIGHT, CANOPY_BIRDS, crossingPerch } from '../flight';
+import { BIRD_FLIGHT, CANOPY_BIRDS, canopyBreeze, crossingPerch } from '../flight';
 import { StartleResponse, FlightMotion, AgentRandom, BinaryReader, BinaryWriter, SpeedMotor, ease, herdIntent, type Agent, type AgentEnvironment } from '../../agents';
 import { clamp, lerp, type Vec2 } from '../../iso/math';
 import { angleDelta, TAU } from '../animation';
@@ -196,8 +196,9 @@ export class ToucanAgent extends WildlifeAgent {
   private fly(dt: number, env: AgentEnvironment): void {
     const dx = this.target.x - this.x, dy = this.target.y - this.y;
     const distance = Math.hypot(dx, dy);
-    const delta = angleDelta(this.heading, Math.atan2(dy, dx));
-    this.heading += clamp(delta, -dt * 4, dt * 4);
+    const breeze = canopyBreeze(env.time,distance,this.pace);
+    const delta = angleDelta(this.heading, Math.atan2(dy, dx) + breeze.yaw);
+    this.heading += clamp(delta*Math.min(1,dt*10), -dt * 4, dt * 4);
     const pace = this.pace * this.tripPace;
     this.motor.update(Math.min(.55 * pace, distance / .3) * Math.max(0, Math.cos(delta)), dt, 1.3, 6);
     // Keep a little room for the final glide while climbing or finishing a stroke.
@@ -207,7 +208,9 @@ export class ToucanAgent extends WildlifeAgent {
     const phase = this.gait;
     this.gait = this.flight.advance(phase, dt, this.targetAltitude - this.altitude, pace,
       this.random, BIRD_FLIGHT.toucan!);
-    const altitude = ease(this.altitude, this.targetAltitude + Math.max(6, this.flight.lift), .45, dt);
+    // Share the existing lift allowance with the wind so a go-around cannot climb indefinitely.
+    const lift = clamp(Math.max(6, this.flight.lift) + breeze.lift, 4, 10);
+    const altitude = ease(this.altitude, this.targetAltitude + lift, .45, dt);
     if (!this.within(x, y) || this.timer <= 0 || !actorsClear(this, env, x, y, altitude)) {
       this.motor.stop();
       this.goAround(env);

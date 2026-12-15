@@ -106,7 +106,7 @@ function tree(f: Forest, kind: Species, x: number, y: number, width: number, hei
   const rotation: Point = [.051 * Math.sin(phase), .044 * Math.cos(2.7 * phase) + .027 * gust, phase];
   const p: Point = [x, y, z], scale: Point = [width, width, height];
   scene.add(model.wood, p, scale, rotation, 0xffffff, 'bark', phase);
-  scene.add(model.crown, p, scale, rotation, tint, 'leaf', phase);
+  scene.add(model.crown, p, scale, rotation, tint, kind==='palm'||kind==='banana'?'frond':'leaf', phase);
   if (decoration === 'bloom') scene.add(model.blossoms, p, scale, rotation, 0xffffff, 'leaf', phase);
   if (decoration === 'fruit') scene.add(model.fruit, p, scale, rotation, 0xffffff, 'leaf', phase);
   perch(f, x, y, z, height, detail);
