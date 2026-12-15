@@ -1,3 +1,6 @@
+/** Project active terrain, grounded sprites and atmosphere into an ordered frame. */
+import { bankPalette, composeStream } from './stream-scene';
+import { streamGust } from './stream-study';
 import { animalOneShot,quietAction } from './animal-actions';
 import { animalForm,animalPrefix } from './animal-appearance';
 import { spriteRegion } from '../iso/render';
@@ -106,7 +109,7 @@ function prepareTerrain(tile: TerrainTile, atlas: AtlasManifest, seed: number): 
   const shade = 255;
   const result = { atlas, surfaces, bounds: quadBounds(corners), corners, shade }; terrainCache.set(tile, result); return result;
 }
-export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view: InfiniteView, alpha = 1, windDetail = 1): Frame {
+export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view: InfiniteView, alpha = 1, windDetail = 1, study = false): Frame {
   const scale = cameraScale(view), commands: DrawCommand[] = [], rendered: TerrainTile[] = [];
   const time = lerp(world.previousTime, world.time, alpha);
   const screen = (x: number, y: number, height = world.heightAt(x, y)): Vec2 => {
@@ -191,6 +194,7 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
     line('main',x,y,bx,by,wood?1.2:.7);
     if(wood)line('twig',lerp(x,bx,.6),lerp(y,by,.6),bx+Math.cos(p.heading+.8)*.07,by+Math.sin(p.heading+.8)*.07,.65);
   }
+  if (study) composeStream({ world, atlas, screen, time, scale, commands, width: view.width, height: view.height });
   composeZen(world,atlas,commands,screen,scale,view.width,view.height,alpha);
   composeVolcanoes(world,atlas,commands,screen,sprite,time,scale,view.width,view.height,alpha);
   for (const record of world.agents) {
@@ -210,6 +214,8 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       for(const [index,piece] of a.pieces.entries()){
         const point=screen(piece.x,piece.y),phase=timePhase+piece.phase;
         if(point.x<-280*scale||point.x>view.width+280*scale||point.y<-170*scale||point.y>view.height+300*scale)continue;
+        const palette = study ? bankPalette(world, piece) : undefined;
+        const gust = palette ? streamGust(world.seed, piece.x, piece.y, time) : 0;
         const drawPiece=(style:typeof piece.style,part:number,size:number,opacity:number,underlay=false)=>{
           const root=isGrove(style)&&part<3?patchRoots(piece.variant)[part]:undefined;
           const rx=piece.x+(root?.x??0)*size,ry=piece.y+(root?.y??0)*size;
@@ -217,10 +223,11 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
           const offset=root?project(root,TILE):{x:0,y:0};
           const ground=underlay||isGroundPatch(style)||(isGrove(style)&&part===3);
           const cycle=(phase+part*1.73)*Math.PI*2/CONFIG.world.patches.windPeriod;
-          const breeze=Math.sin(cycle)+.28*Math.sin(cycle*.63+piece.x*.2+piece.y*.14);
+          const sway = Math.sin(cycle) + .28 * Math.sin(cycle * .63 + piece.x * .2 + piece.y * .14);
+          const breeze = palette ? .2 * sway + gust * (root ? 2.25 : 1.2) : sway;
           const lean=(ground?(style==='water'?CONFIG.world.patches.sway*.25:0):CONFIG.world.patches.sway)*breeze;
           const weight=root?rustleWeight(hash(index,part,Math.floor(piece.phase*1e6)),CONFIG.world.patches.rustleCoverage,windDetail):0;
-          const flutter=weight*CONFIG.world.patches.rustlePixels*(Math.sin(cycle*3.1)+.3*Math.sin(cycle*5.3));
+          const flutter=weight*(palette ? .18 + gust : 1)*CONFIG.world.patches.rustlePixels*(Math.sin(cycle*3.1)+.3*Math.sin(cycle*5.3));
           // Ground masks share the lowest visible foliage row as their stem base.
           // This moves flower heads with stems, while the soil mask stays still.
           const leaves=atlas.sprites[`patch-${style}-${piece.variant}-${part}-leaves`];
@@ -249,12 +256,14 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
               [s.anchor[0]+offset.x,s.anchor[1]+foot],z,z,motion):undefined;
             const box=corners?quadBounds(corners):{x:point.x-s.anchor[0]*z,y:point.y-s.anchor[1]*z+correction,width:s.width*z,height:s.height*z};
             if(!visible(box,view.width,view.height))continue;
-            const tint=CONFIG.world.patches.foliage[piece.tint]!;
+            const tint = palette?.leaves ?? CONFIG.world.patches.foliage[piece.tint]!;
+            const rgb = foliage ? tint : palette?.wood ?? [255, 255, 255];
+            const density = palette && style === 'flowers' ? palette.petals : 1;
             // Registered soil is translucent; connected ground cover supplies the
             // border instead of an opaque little diamond around every tree group.
-            const alpha=opacity*(!foliage&&ground&&style!=='water'&&style!=='flowers'&&style!=='mud'?.38:1);
+            const alpha=density*opacity*(!foliage&&ground&&style!=='water'&&style!=='flowers'&&style!=='mud'?.38:1);
             const command:DrawCommand={...box,corners,id:`${a.id}:${index}:${style}:${part}:${mask}`,region:s.frames[0],
-              color:foliage?[tint[0],tint[1],tint[2],Math.round(alpha*255)]:[255,255,255,Math.round(alpha*255)],layer:underlay?.55:ground?(style==='water'?.9:.6):2,depth:rx+ry};
+              color:[rgb[0]!,rgb[1]!,rgb[2]!,Math.round(alpha*255)],layer:underlay?.55:ground?(style==='water'?.9:.6):2,depth:rx+ry};
             if(root&&weight>0)commands.push(...crownBands(command,s.anchor[1]+offset.y,s.height,z,flutter));
             else commands.push(command);
           }
@@ -264,7 +273,12 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
         if(world.settings.chance_grass>0&&(isGrove(piece.style)||piece.style==='bush'||piece.style==='flowers'))drawPiece('grass',0,1.04,piece.opacity*.65,true);
         for(let part=0;part<(isGrove(piece.style)?4:1);part++){
           if(isGrove(piece.style)&&part<3&&!(piece.trees&(1<<part)))continue;
-          drawPiece(piece.style,part,piece.scale,piece.opacity);
+          // The plain grove shares its trunk registrations with the blossom
+          // and fruit variants. Keep a few flowering crowns above the water.
+          const plain = palette && (piece.style === 'bloom' || piece.style === 'fruit') && piece.variant !== 1;
+          // Lower reed beds let the shoreline and contact rings show through.
+          const size = palette && piece.style === 'wet' ? piece.scale * .64 : piece.scale;
+          drawPiece(plain ? 'grove' : piece.style, part, size, piece.opacity);
         }
         // A bounded overlay per selected component, owned by this arrangement.
         // Ground anchors preserve animal/tree occlusion; the existing interpolated

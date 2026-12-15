@@ -1,44 +1,197 @@
+/** Lazy Web Audio adapter. One context shares decoded buffers, loops and a bounded voice pool. */
 import { BED_KINDS, SOUND_KINDS, type AudioSink, type BedKind, type AudioKind, type SoundFrame } from './mixer';
 import { synthesize, type SoundBuffer, type SoundTuning, type SoundKind } from './synthesis';
+import { synthesizeStudy, type StudyKind } from './study';
+
+/** Browser settings and optional recordings injected at the application boundary. */
 export interface WebAudioOptions {
- sampleRate?:number;seed?:number;maxVoices?:number;masterFade?:number;environmentFade?:number;
- sounds?:Partial<Record<AudioKind,SoundTuning>>;
- /** Shared decoded recordings supplied by the application, independent of synthetic layers. */
- recordings?:Partial<Record<AudioKind,SoundBuffer>>;
+  sampleRate?: number;
+  seed?: number;
+  maxVoices?: number;
+  masterFade?: number;
+  environmentFade?: number;
+  sounds?: Partial<Record<AudioKind, SoundTuning>>;
+  recordings?: Partial<Record<AudioKind, SoundBuffer>>;
 }
-/** Lazy browser adapter. One context, shared buffers, six beds and at most twelve effects. */
+
+/** Reuse these nodes across frames. Only directional layers require a panner. */
+interface Loop {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  pan?: StereoPannerNode;
+}
+
+/** A mono source can pan across the scene without moving the underlying stereo forest bed. */
+const STUDY_LOOPS = ['stream', 'gust'] as const;
+
+/** No context or sound generation before the user's play gesture. */
 export class WebAudioSink implements AudioSink {
- private context?:AudioContext;private master?:GainNode;private compressor?:DynamicsCompressorNode;
- private buffers=new Map<AudioKind,AudioBuffer>();private beds=new Map<BedKind,{source:AudioBufferSourceNode;gain:GainNode;pan?:StereoPannerNode}>();
- private voices=new Set<AudioBufferSourceNode>();private last?:SoundFrame;
- get maxVoices(){return this.options.maxVoices??12;}
- constructor(private createContext:()=>AudioContext=()=>new AudioContext(),private readonly options:WebAudioOptions={}){}
- async enable():Promise<void>{
-   for(const kind of ['elephant','tiger'] as const)if(this.options.sounds?.[kind]?.enabled&&!this.options.recordings?.[kind])throw new Error(`Missing ${kind} PCM recording; rebuild the audio assets`);
-  if(!this.context){
-   const c=this.context=this.createContext(),master=this.master=c.createGain(),compressor=this.compressor=c.createDynamicsCompressor();
-   master.gain.value=0;compressor.threshold.value=-16;compressor.knee.value=12;compressor.ratio.value=6;compressor.attack.value=.008;compressor.release.value=.3;
-   master.connect(compressor);compressor.connect(c.destination);
-   for(const kind of new Set<AudioKind>([...SOUND_KINDS,...Object.keys(this.options.recordings??{}) as AudioKind[]])){const tuning=this.options.sounds?.[kind];if(tuning?.enabled===false)continue;const pcm=this.options.recordings?.[kind]??synthesize(kind as SoundKind,this.options.sampleRate,this.options.seed,tuning);const buffer=c.createBuffer(pcm.channels.length,pcm.channels[0]!.length,pcm.sampleRate);pcm.channels.forEach((v,i)=>buffer.copyToChannel(v as Float32Array<ArrayBuffer>,i));this.buffers.set(kind,buffer);}
-   for(const kind of BED_KINDS){if(!this.buffers.has(kind))continue;const source=c.createBufferSource(),gain=c.createGain();source.buffer=this.buffers.get(kind)!;source.loop=true;source.playbackRate.value=this.options.sounds?.[kind]?.speed??1;gain.gain.value=0;source.connect(gain);const pan=kind==='hover'?c.createStereoPanner():undefined;if(pan){gain.connect(pan);pan.connect(master);}else gain.connect(master);source.start();this.beds.set(kind,{source,gain,pan});}
+  private context?: AudioContext;
+  private master?: GainNode;
+  private compressor?: DynamicsCompressorNode;
+  private buffers = new Map<AudioKind | StudyKind, AudioBuffer>();
+  private beds = new Map<BedKind | typeof STUDY_LOOPS[number], Loop>();
+  private voices = new Set<AudioBufferSourceNode>();
+  private last?: SoundFrame;
+
+  constructor(private createContext: () => AudioContext = () => new AudioContext(),
+    private readonly options: WebAudioOptions = {}) {}
+
+  /** One-shots share this limit, including drops. Continuous loops are separate. */
+  get maxVoices() { return this.options.maxVoices ?? 12; }
+
+  /** Copy once into the browser's native sample storage. */
+  private register(kind: AudioKind | StudyKind, pcm: SoundBuffer): void {
+    const buffer = this.context!.createBuffer(pcm.channels.length, pcm.channels[0]!.length, pcm.sampleRate);
+    pcm.channels.forEach((v, i) => buffer.copyToChannel(v as Float32Array<ArrayBuffer>, i));
+    this.buffers.set(kind, buffer);
   }
-  await this.context.resume();
- }
- apply(frame:SoundFrame):void {
-  const c=this.context;if(!c||!this.master)return;
-  // Audio-clock smoothing prevents clicks, including mute, pause and weather changes.
-  if(this.last?.master!==frame.master)this.master.gain.setTargetAtTime(frame.master,c.currentTime,this.options.masterFade??.12);
-  for(const [kind,{gain}] of this.beds)if(this.last?.beds[kind]!==frame.beds[kind])gain.gain.setTargetAtTime(frame.beds[kind]*(this.options.sounds?.[kind]?.gain??1),c.currentTime,kind==='hover'?.12:this.options.environmentFade??.8);
-  const hover=this.beds.get('hover');if(hover?.pan&&this.last?.hoverPan!==frame.hoverPan)hover.pan.pan.setTargetAtTime(frame.hoverPan??0,c.currentTime,.12);
-  for(const event of c.state==='running'?frame.events:[]){if(!this.buffers.has(event.kind))continue;if(this.voices.size>=this.maxVoices||frame.master===0)break;
-   const source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner();source.buffer=this.buffers.get(event.kind)!;source.playbackRate.value=event.rate*(this.options.sounds?.[event.kind]?.speed??1);gain.gain.value=event.gain*(this.options.sounds?.[event.kind]?.gain??1);pan.pan.value=event.pan;
-   source.connect(gain);gain.connect(pan);pan.connect(this.master);this.voices.add(source);
-   source.onended=()=>{source.disconnect();gain.disconnect();pan.disconnect();this.voices.delete(source);};source.start();
+
+  /** Start silent to prevent clicks while the first sound frame is being planned. */
+  private startLoop(kind: BedKind | typeof STUDY_LOOPS[number], speed: number, directional: boolean): void {
+    const buffer = this.buffers.get(kind);
+    if (!buffer) return;
+    const c = this.context!, source = c.createBufferSource(), gain = c.createGain();
+    source.buffer = buffer;
+    source.loop = true;
+    source.playbackRate.value = speed;
+    gain.gain.value = 0;
+    source.connect(gain);
+    const pan = directional ? c.createStereoPanner() : undefined;
+    if (pan) {
+      gain.connect(pan);
+      pan.connect(this.master!);
+    } else gain.connect(this.master!);
+    source.start();
+    this.beds.set(kind, { source, gain, pan });
   }
-  this.last=frame;
- }
- get state(){return this.context?.state??'off';}
- get voiceCount(){return this.voices.size;}
- get bytes(){let bytes=0;for(const b of this.buffers.values())bytes+=b.length*b.numberOfChannels*4;return bytes;}
- dispose(){for(const s of this.voices)s.stop();for(const b of this.beds.values()){b.source.stop();b.source.disconnect();b.gain.disconnect();b.pan?.disconnect();}this.voices.clear();this.beds.clear();this.buffers.clear();this.master?.disconnect();this.compressor?.disconnect();void this.context?.close();this.context=undefined;this.last=undefined;}
+
+  /** Resume suspended contexts without rebuilding the graph. */
+  async enable(): Promise<void> {
+    for (const kind of ['elephant', 'tiger'] as const) {
+      if (this.options.sounds?.[kind]?.enabled && !this.options.recordings?.[kind]) {
+        throw new Error(`Missing ${kind} PCM recording; rebuild the audio assets`);
+      }
+    }
+    if (!this.context) {
+      const c = this.context = this.createContext();
+      const master = this.master = c.createGain(), compressor = this.compressor = c.createDynamicsCompressor();
+      master.gain.value = 0;
+      compressor.threshold.value = -16;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 6;
+      compressor.attack.value = .008;
+      compressor.release.value = .3;
+      master.connect(compressor);
+      compressor.connect(c.destination);
+      const recordings = Object.keys(this.options.recordings ?? {}) as AudioKind[];
+      for (const kind of new Set<AudioKind>([...SOUND_KINDS, ...recordings])) {
+        const tuning = this.options.sounds?.[kind];
+        if (tuning?.enabled === false) continue;
+        const pcm = this.options.recordings?.[kind] ??
+          synthesize(kind as SoundKind, this.options.sampleRate, this.options.seed, tuning);
+        this.register(kind, pcm);
+      }
+      for (const kind of BED_KINDS) this.startLoop(kind, this.options.sounds?.[kind]?.speed ?? 1, kind === 'hover');
+    }
+    await this.context.resume();
+  }
+
+  /** Allocate optional PCM only on first use. Crossfade out if a normal frame follows. */
+  private applyStudy(frame: SoundFrame, now: number): void {
+    const study = frame.study;
+    if (study && !this.buffers.has('drip')) {
+      for (const kind of [...STUDY_LOOPS, 'drip'] as const) {
+        this.register(kind, synthesizeStudy(kind, this.options.sampleRate, this.options.seed));
+      }
+      for (const kind of STUDY_LOOPS) this.startLoop(kind, 1, true);
+    }
+    for (const kind of STUDY_LOOPS) {
+      const loop = this.beds.get(kind);
+      if (!loop) continue;
+      const pan = kind === 'stream' ? 'streamPan' : 'gustPan';
+      // Follow the passing canopy gust faster than a change of habitat.
+      if (study?.[kind] !== this.last?.study?.[kind]) {
+        loop.gain.gain.setTargetAtTime(study?.[kind] ?? 0, now, kind === 'gust' ? .08 : .24);
+      }
+      if (study?.[pan] !== this.last?.study?.[pan]) {
+        loop.pan!.pan.setTargetAtTime(study?.[pan] ?? 0, now, .08);
+      }
+    }
+  }
+
+  /** Smooth continuous controls on the audio clock, and drop any excess effects immediately. */
+  apply(frame: SoundFrame): void {
+    const c = this.context;
+    if (!c || !this.master) return;
+    const now = c.currentTime;
+    if (this.last?.master !== frame.master) {
+      this.master.gain.setTargetAtTime(frame.master, now, this.options.masterFade ?? .12);
+    }
+    for (const kind of BED_KINDS) {
+      const loop = this.beds.get(kind);
+      if (!loop || this.last?.beds[kind] === frame.beds[kind]) continue;
+      const level = frame.beds[kind] * (this.options.sounds?.[kind]?.gain ?? 1);
+      loop.gain.gain.setTargetAtTime(level, now, kind === 'hover' ? .12 : this.options.environmentFade ?? .8);
+    }
+    const hover = this.beds.get('hover');
+    if (hover?.pan && this.last?.hoverPan !== frame.hoverPan) {
+      hover.pan.pan.setTargetAtTime(frame.hoverPan ?? 0, now, .12);
+    }
+    if (frame.study || this.last?.study) this.applyStudy(frame, now);
+    if (c.state === 'running' && frame.master) {
+      const events = frame.study?.drips.length ? [...frame.study.drips, ...frame.events] : frame.events;
+      for (const event of events) {
+        if (this.voices.size >= this.maxVoices) break;
+        const buffer = this.buffers.get(event.kind);
+        if (!buffer) continue;
+        const tuning = event.kind === 'drip' ? undefined : this.options.sounds?.[event.kind];
+        const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner();
+        source.buffer = buffer;
+        source.playbackRate.value = event.rate * (tuning?.speed ?? 1);
+        gain.gain.value = event.gain * (tuning?.gain ?? 1);
+        pan.pan.value = event.pan;
+        source.connect(gain);
+        gain.connect(pan);
+        pan.connect(this.master);
+        this.voices.add(source);
+        source.onended = () => {
+          source.disconnect();
+          gain.disconnect();
+          pan.disconnect();
+          this.voices.delete(source);
+        };
+        source.start();
+      }
+    }
+    this.last = frame;
+  }
+
+  /** Current browser state, live one-shot count and decoded PCM storage. */
+  get state() { return this.context?.state ?? 'off'; }
+  get voiceCount() { return this.voices.size; }
+  get bytes() {
+    let bytes = 0;
+    for (const b of this.buffers.values()) bytes += b.length * b.numberOfChannels * 4;
+    return bytes;
+  }
+
+  /** Release all nodes and buffers on page exit, allowing a later page restore. */
+  dispose(): void {
+    for (const s of this.voices) s.stop();
+    for (const b of this.beds.values()) {
+      b.source.stop();
+      b.source.disconnect();
+      b.gain.disconnect();
+      b.pan?.disconnect();
+    }
+    this.voices.clear();
+    this.beds.clear();
+    this.buffers.clear();
+    this.master?.disconnect();
+    this.compressor?.disconnect();
+    void this.context?.close();
+    this.context = undefined;
+    this.last = undefined;
+  }
 }

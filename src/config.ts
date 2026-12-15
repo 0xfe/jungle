@@ -1,3 +1,4 @@
+/** Application defaults and validation for the browser, simulation and sound. */
 import type { AudioKind } from './audio/mixer';
 import type { Habitat, Weather } from './jungle/world';
 import type { SoundTuning } from './audio/synthesis';
@@ -26,6 +27,14 @@ export const CONFIG = {
     menuVisible: false,
     /** Seed increment used by the Regrow keyboard command. */
     regrowSeedStep: 7919,
+  },
+  /** Opt-in stream study. Positions come from the river layout, never from a fixed seed. */
+  streamStudy: {
+    /** Initial magnification with drift off. Manual travel and zoom stay available. */
+    zoom: 1.4,
+    /** Mean seconds between gusts and between drips at one bough. */
+    gustInterval: 18,
+    dripInterval: 12,
   },
   camera: {
     /** Automatically drift when not paused or manually navigating. */
@@ -279,6 +288,8 @@ export const CONFIG = {
     mobileEnabled: true,
     /** Initial sound preference when Play starts the loaded scene. */
     enabled: true,
+    /** Linear sound levels and the range of quiet intervals in seconds in the stream study. */
+    study: { streamGain: .21, gustGain: .38, dripGain: .34, quietMinSeconds: 5, quietMaxSeconds: 12 },
     levels: {
       /** Master volume, 0–1, before the mixer's fixed headroom gain. */
       master: .6,
@@ -370,6 +381,9 @@ export function validateConfig(c:typeof CONFIG=CONFIG):void {
   const numbers=(value:unknown,path='CONFIG')=>{if(typeof value==='number')require(Number.isFinite(value)&&value>=0,`${path} must be finite and nonnegative`);else if(value&&typeof value==='object')for(const [key,v] of Object.entries(value))numbers(v,`${path}.${key}`);};
   numbers(c);
   require(c.camera.minZoom>0&&c.camera.minZoom<=c.camera.zoom&&c.camera.zoom<=c.camera.maxZoom,'camera zoom must fit minZoom/maxZoom');
+  require(c.streamStudy.zoom>=c.camera.minZoom&&c.streamStudy.zoom<=c.camera.maxZoom,'study zoom must fit the camera range');
+  require(c.streamStudy.gustInterval>=10&&c.streamStudy.dripInterval>=5,'stream study intervals must leave time for events to settle');
+  require(c.audio.study.quietMinSeconds>0&&c.audio.study.quietMaxSeconds>=c.audio.study.quietMinSeconds,'study pauses must be positive and ordered');
   require(c.world.opening.outerRadius>c.world.opening.innerRadius,'opening.outerRadius must exceed innerRadius');
   require(c.world.rivers.spacing>=20&&c.world.rivers.width>=.6&&c.world.rivers.width<=2&&c.world.rivers.speed>0,'rivers need spacing >=20, width 0.6–2 and positive flow');
   require(c.world.opening.plants<=1&&c.world.opening.animals<=1,'opening density fractions must be <=1');

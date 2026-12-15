@@ -1,3 +1,4 @@
+/** Browser startup, input, camera, presentation and audio lifecycle. */
 import { decodeRuntimeAtlas } from './jungle/atlas-codec';
 import { ARTIFACT_GROUPS, ARTIFACT_DEFAULTS, artifactLabel, type ArtifactKey } from './jungle/artifacts';
 import { SPACE_KINDS } from './jungle/ecology';
@@ -31,7 +32,9 @@ const startupStarted = performance.now();
 const repositoryUrl = el<HTMLAnchorElement>('github-link').href;
 console.info(`Starting Infinite Jungle · v${__BUILD_INFO__.version}\n${repositoryUrl}`);
 const params = new URLSearchParams(location.search);
-// Choose entropy once at the browser boundary; world generation stays deterministic.
+// The study holds the camera while the world continues after Play.
+const streamStudy = params.get('study') === 'stream';
+// Choose entropy once at the browser boundary. World generation stays deterministic.
 const initialSeed = startupSeed(params.get('seed'), () => CONFIG.startup.randomizeSeed
   ? crypto.getRandomValues(new Uint32Array(1))[0]!
   : CONFIG.startup.seed);
@@ -43,9 +46,10 @@ let audioReady=false, started=false;
 const audioSettings:AudioSettings={...CONFIG.audio.levels},soundscape=new Soundscape(CONFIG.audio),audio=new WebAudioSink(undefined,{...CONFIG.audio,recordings});
 const mobile=mobileDevice(navigator.userAgent,navigator.maxTouchPoints,matchMedia('(pointer: coarse)').matches);
 let soundEnabled=CONFIG.audio.enabled&&(!mobile||CONFIG.audio.mobileEnabled),audioElapsed=0,lastAudioState='off';
-const origin = world.origin;
+const origin = streamStudy ? world.riverLandmark() : world.origin;
+const initialZoom = streamStudy ? CONFIG.streamStudy.zoom : CONFIG.camera.zoom;
 let paused = CONFIG.startup.paused || (CONFIG.startup.respectReducedMotion && matchMedia('(prefers-reduced-motion: reduce)').matches);
-let drift = CONFIG.camera.drift && !paused, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
+let drift = !streamStudy && CONFIG.camera.drift && !paused, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
 const keys = new Set<string>();
 const pointers = new PointerNavigation();
 const menuTap = new TouchTaps();
@@ -53,8 +57,10 @@ const secretTaps=new TapSequence();
 const driftPause = new InteractionPause(CONFIG.camera.driftResumeSeconds);
 /** Browser time is confined to input/presentation; it never changes simulation randomness. */
 function pauseDrift(): void { driftPause.touch(performance.now() / 1000); }
-const view: InfiniteView = { width: 900, height: 500, pixelRatio: 1, cameraX: origin.x, cameraY: origin.y, zoom: CONFIG.camera.zoom, grid: CONFIG.camera.grid };
+const view: InfiniteView = { width: 900, height: 500, pixelRatio: 1, cameraX: origin.x, cameraY: origin.y, zoom: initialZoom, grid: CONFIG.camera.grid };
 for (const [param, field] of [['x', 'cameraX'], ['y', 'cameraY']] as const) { const n = Number(params.get(param)); if (params.has(param) && Number.isFinite(n)) view[field] = clamp(n, -1e8, 1e8); }
+// Home returns to the requested study camera, including explicit URL coordinates.
+let studyHome = { x: view.cameraX, y: view.cameraY };
 const clock = new FixedClock();
 let canvas = el<HTMLCanvasElement>('jungle');
 let renderer: Renderer, atlas: AtlasManifest;
@@ -95,13 +101,27 @@ function syncUI(): void {
 function regrow(habitat = world.habitat): void {
   const weather = world.weather;
   world = new InfiniteWorld(habitat === world.habitat ? (world.seed + CONFIG.startup.regrowSeedStep) >>> 0 : world.seed, habitat,undefined,settings);
-  const start = world.landmark(habitat === 'wetland' ? TerrainKind.Shallow : TerrainKind.Forest);
+  const start = streamStudy ? world.riverLandmark() : world.landmark(habitat === 'wetland' ? TerrainKind.Shallow : TerrainKind.Forest);
   view.cameraX = start.x; view.cameraY = start.y; cameraVX = cameraVY = 0;
+  if (streamStudy) {
+    studyHome = start;
+    soundscape.reset();
+    drift = false;
+  }
   world.weather = weather; clock.reset(); syncUI(); announce(`New ${habitat} world, seed ${world.seed}.`);
 }
 function weather(): void { world.weather = (['sun', 'rain', 'dusk'] as Weather[])[(['sun', 'rain', 'dusk'].indexOf(world.weather) + 1) % 3]!; syncUI(); }
 function zoom(delta: number): void { pauseDrift(); view.zoom = clamp(view.zoom + delta, CONFIG.camera.minZoom, CONFIG.camera.maxZoom); syncUI(); }
-function recenter(): void { pauseDrift(); const start = world.origin; view.cameraX = start.x; view.cameraY = start.y; cameraVX = cameraVY = 0; view.zoom = CONFIG.camera.zoom; drift = CONFIG.camera.drift && !paused; syncUI(); }
+/** Return to the opening without resetting simulation time. */
+function recenter(): void {
+  pauseDrift();
+  const start = streamStudy ? studyHome : world.origin;
+  view.cameraX = start.x; view.cameraY = start.y;
+  cameraVX = cameraVY = 0;
+  view.zoom = initialZoom;
+  drift = !streamStudy && CONFIG.camera.drift && !paused;
+  syncUI();
+}
 let landscapeIndex = 0;
 function nextLandscape(): void { pauseDrift();
   if(landscapeIndex++%5===4){
@@ -176,7 +196,7 @@ for(const [key,label] of [['master','Master volume'],['ambience','Environment vo
 function updateAudio(dt:number):void{
  if(lastAudioState!==audio.state){lastAudioState=audio.state;syncSound();}
  if(!started||(!soundEnabled&&audio.state==='off'))return;
- audio.apply(soundscape.update(jungleSound(world,view.cameraX,view.cameraY),dt,audioSettings,soundEnabled&&audio.state==='running'&&!paused&&!document.hidden));
+ audio.apply(soundscape.update(jungleSound(world,view.cameraX,view.cameraY,streamStudy),dt,audioSettings,soundEnabled&&audio.state==='running'&&!paused&&!document.hidden));
 }
 function syncSound():void {
  const running=audio.state==='running';
@@ -351,7 +371,7 @@ function loop(now: number): void {
   const streamed = performance.now();
   if (started && !paused && !document.hidden) clock.advance(dt, step => world.update(step));
   const simulated = performance.now();
-  const frame = composeInfinite(world, atlas, view, clock.alpha, animationBudget.detail);
+  const frame = composeInfinite(world, atlas, view, clock.alpha, animationBudget.detail, streamStudy);
   const composed = performance.now();
   renderer.render(frame);
   const submitted = performance.now();

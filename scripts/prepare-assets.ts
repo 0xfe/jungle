@@ -1,3 +1,6 @@
+/** Bake and verify the shared jungle atlas and retained model artifacts. */
+import { bakeStreamBough } from './art/stream-bough';
+import { bakeStreamLight } from './art/stream-light';
 import { gzipSync } from 'node:zlib';
 import { restoreAtlasManifest } from './atlas-artifact';
 import { cachedAnimalFrames } from './art/animal-frame-cache';
@@ -40,6 +43,8 @@ const dependencies = ['src/jungle/volcano-animation.ts','src/jungle/agents/volca
   'src/iso/spatial.ts', 'src/jungle/animation.ts', 'src/jungle/world.ts', 'src/jungle/agents/deer.ts', 'src/jungle/agents/fixed.ts', 'src/jungle/agents/index.ts', 'src/agents/core.ts', 'src/agents/motion.ts', 'src/agents/system.ts', 'src/agents/index.ts', 'assets/source/trees.png', 'assets/source/plants.png',
   'package-lock.json'];
 dependencies.push('scripts/atlas-artifact.ts','scripts/art/animal-frame-cache.ts','scripts/art/gait.ts','src/jungle/agents/swimmers.ts','src/jungle/animal-actions.ts','scripts/art/animal-activities.ts','src/jungle/animal-appearance.ts','scripts/art/pose-tools.ts','src/jungle/agents/browsers.ts','src/jungle/agents/shore-birds.ts','src/jungle/bear-motion.ts','scripts/art/megafauna-model.ts','src/jungle/agents/megafauna.ts','scripts/art/sprite-pieces.ts','scripts/art/zen.ts','scripts/art/zen-dock.ts','src/jungle/zen-layout.ts','assets/source/zen-pagoda.png','assets/source/zen-pagoda-wide.png','assets/source/zen-cherry.png','assets/source/zen-maple.png','assets/source/zen-pine.png','assets/zen-prompts.json','assets/zen-pagoda-wide-prompts.json','src/jungle/agents/zen.ts');
+const streamArt = ['scripts/art/stream-bough.ts', 'scripts/art/stream-light.ts'];
+dependencies.push(...streamArt);
 const sources: Record<string, string> = {};
 dependencies.push('src/jungle/space-animation.ts','scripts/art/space-visitors.ts','src/jungle/agents/spacecraft.ts','src/jungle/space-sites.ts','assets/source/space-visitors-reference.png','assets/space-visitors-prompts.json');
 const animalModels=Object.keys(ANIMAL_FORMS).flatMap(kind=>animalForms(kind).map(form=>animalPrefix(kind,form)));
@@ -60,6 +65,7 @@ try {
 const started = performance.now();
 const volcanoSprites=await bakeVolcanoes(),volcanoLava=bakeVolcanoLava(volcanoSprites);
 const inputs: BakeSprite[] = [...(await bakeZen()).flatMap(s=>s.id==='zen-path'||s.id.startsWith('zen-tree-')||s.id.startsWith('zen-lotus-')?[{...s,frames:s.id.startsWith('zen-tree-')||s.id==='zen-lotus-2'?[s.frames[0]!]:s.frames}]:spritePieces(s,s.id.startsWith('zen-pagoda-')||s.id==='zen-dock'?4:2)),...bakeSpaceVisitors(2),...volcanoSprites,...await bakeLandscapePatches(),...await bakeLandscapeAccents()];
+inputs.push(bakeStreamBough(), ...bakeStreamLight());
 for (const spec of [
   { file: 'trees', prefix: 'tree' as const, w: 128, h: 96, anchor: [64, 93] as [number, number] },
   { file: 'plants', prefix: 'plant' as const, w: 96, h: 64, anchor: [48, 58] as [number, number] },
@@ -124,7 +130,7 @@ const camera = { width: 72, height: 72, anchor: [36, 55] as [number, number], sc
 // camera, phase, clip-list or rig edits always invalidate those cached frames.
 const ownSource=await readFile('scripts/prepare-assets.ts','utf8');
 const frameAssembly=ownSource.slice(ownSource.indexOf('// Match the denser animal atlas'),ownSource.indexOf("\ninputs.push({id:'scavenging-remains'"));
-const frameKey=sha(frameAssembly+JSON.stringify(Object.fromEntries(Object.entries(sources).filter(([p])=>!['scripts/prepare-assets.ts','scripts/art/sprite-pieces.ts','src/iso/bake/atlas.ts'].includes(p)))));
+const frameKey=sha(frameAssembly+JSON.stringify(Object.fromEntries(Object.entries(sources).filter(([p])=>![...streamArt,'scripts/prepare-assets.ts','scripts/art/sprite-pieces.ts','src/iso/bake/atlas.ts'].includes(p)))));
 async function appendFrames(name:string,make:(out:BakeSprite[])=>void):Promise<void>{
  const frames=await cachedAnimalFrames('artifacts/.animal-cache',name,frameKey,()=>{const out:BakeSprite[]=[];make(out);return out;});
  inputs.push(...frames);
