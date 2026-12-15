@@ -56,7 +56,11 @@ const audio = new WebAudioSink(undefined, { ...CONFIG.audio, recordings, field }
 const mobile=mobileDevice(navigator.userAgent,navigator.maxTouchPoints,matchMedia('(pointer: coarse)').matches);
 let soundEnabled=CONFIG.audio.enabled&&(!mobile||CONFIG.audio.mobileEnabled),audioElapsed=0,lastAudioState='off';
 const origin = streamStudy ? world.riverLandmark() : world.origin;
-const initialZoom = streamStudy ? CONFIG.streamStudy.zoom : CONFIG.camera.zoom;
+// Reproduce a review camera across renderers and on Home.
+const requestedZoom = Number(params.get('zoom'));
+const initialZoom = Number.isFinite(requestedZoom) && requestedZoom > 0
+  ? clamp(requestedZoom, CONFIG.camera.minZoom, CONFIG.camera.maxZoom)
+  : streamStudy ? CONFIG.streamStudy.zoom : CONFIG.camera.zoom;
 let paused = CONFIG.startup.paused || (CONFIG.startup.respectReducedMotion && matchMedia('(prefers-reduced-motion: reduce)').matches);
 let drift = !streamStudy && CONFIG.camera.drift && !paused, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
 const keys = new Set<string>();

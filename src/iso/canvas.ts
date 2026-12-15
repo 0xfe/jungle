@@ -1,4 +1,53 @@
-import type { Color, Frame, PixelImage, Region, Renderer } from './render';
+/** Canvas fallback and bounded tint cache for ordered textured quads. */
+import type { Color, DrawCommand, Frame, PixelImage, Region, Renderer } from './render';
+
+/** White modulation reads straight from the sheet, even with global alpha. */
+function white(c: DrawCommand): boolean {
+  return c.color[0] === 255 && c.color[1] === 255 && c.color[2] === 255;
+}
+
+/** Only axis-aligned tiles have independent, pixel-aligned destination spans. */
+function tiny(c: DrawCommand): boolean {
+  return !c.corners && c.region?.width === 2 && c.region.height === 2;
+}
+
+/** Affine quads can be drawn in one call with no triangle clips. */
+function affine({ corners: q, uvCorners }: DrawCommand): boolean {
+  return !!q && !uvCorners && Math.abs(q[0].x + q[3].x - q[1].x - q[2].x) < 1e-6
+    && Math.abs(q[0].y + q[3].y - q[1].y - q[2].y) < 1e-6;
+}
+
+/** Single-pixel fragments of multipart sprites should never evict whole
+ * backgrounds from the LRU. Share the exact decision with the headless profiler. */
+export function usesTintCache(c: DrawCommand): boolean {
+  if (!c.region) return false;
+  if (c.corners && !affine(c)) return true;
+  return !tiny(c) && !white(c);
+}
+
+/** Sample 2×2 sprites at destination pixel centers, as in MemoryRenderer.
+ * Round shared edges once so adjacent texels never overlap or leave seams. */
+export function drawTiny(atlas: PixelImage, c: DrawCommand, ctx: Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'>) {
+  const r = c.region!;
+  for (let v = 0; v < 2; v++) {
+    const top = Math.ceil(c.y + v * c.height / 2 - .5);
+    const bottom = Math.ceil(c.y + (v + 1) * c.height / 2 - .5);
+    if (top === bottom) continue;
+    for (let u = 0; u < 2; u++) {
+      const left = Math.ceil(c.x + u * c.width / 2 - .5);
+      const right = Math.ceil(c.x + (u + 1) * c.width / 2 - .5);
+      if (left === right) continue;
+      const i = ((r.y + v) * atlas.width + r.x + (c.flip ? 1 - u : u)) * 4;
+      if (!atlas.data[i + 3]) continue;
+      const red = Math.round(atlas.data[i]! * c.color[0] / 255);
+      const green = Math.round(atlas.data[i + 1]! * c.color[1] / 255);
+      const blue = Math.round(atlas.data[i + 2]! * c.color[2] / 255);
+      ctx.fillStyle = `rgba(${red},${green},${blue},${atlas.data[i + 3]! / 255})`;
+      ctx.fillRect(left, top, right - left, bottom - top);
+    }
+  }
+}
+
 /** Canvas fallback uses the same atlas and commands, with nearest-neighbor sampling. */
 export class CanvasRenderer implements Renderer {
   readonly name = 'Canvas 2D';
@@ -52,12 +101,11 @@ export class CanvasRenderer implements Renderer {
         const points = c.corners, r = c.region;
         // Small cached sources avoid repeatedly transforming the full large atlas through clips.
         // Rooted vegetation quads are affine: one draw, no diagonal clipping seam.
-        if (!c.uvCorners && Math.abs(points[0].x+points[3].x-points[1].x-points[2].x)<1e-6 &&
-            Math.abs(points[0].y+points[3].y-points[1].y-points[2].y)<1e-6) {
+        if (affine(c)) {
           ctx.save();ctx.transform(points[1].x-points[0].x,points[1].y-points[0].y,
             points[2].x-points[0].x,points[2].y-points[0].y,points[0].x,points[0].y);
           if(c.flip){ctx.translate(1,0);ctx.scale(-1,1);}
-          if(c.color[0]===255&&c.color[1]===255&&c.color[2]===255)
+          if (white(c))
             ctx.drawImage(this.sheet,r.x,r.y,r.width,r.height,0,0,1,1);
           else ctx.drawImage(this.tint(r,c.color),0,0,r.width,r.height,0,0,1,1);
           ctx.restore();continue;
@@ -76,10 +124,12 @@ export class CanvasRenderer implements Renderer {
           if (c.flip) { ctx.translate(1, 0); ctx.scale(-1, 1); }
           ctx.drawImage(source, 0, 0, r.width, r.height, 0, 0, 1, 1); ctx.restore();
         }
+      } else if (tiny(c) && !white(c)) {
+        drawTiny(this.atlas, c, ctx);
       } else if (c.region) {
         ctx.save(); ctx.translate(c.x + (c.flip ? c.width : 0), c.y); ctx.scale(c.flip ? -1 : 1, 1);
         const r = c.region;
-        if (c.color[0] === 255 && c.color[1] === 255 && c.color[2] === 255)
+        if (white(c))
           ctx.drawImage(this.sheet, r.x, r.y, r.width, r.height, 0, 0, c.width, c.height);
         else ctx.drawImage(this.tint(r, c.color), 0, 0, c.width, c.height);
         ctx.restore();

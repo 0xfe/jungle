@@ -1,11 +1,11 @@
 /** Presentation for the after-rain study. All anchors are in the streamed world. */
 import { clamp, hash, lerp, type Vec2 } from '../iso/math';
 import { quadBounds } from '../iso/quad';
-import { color, visible, type Color, type DrawCommand } from '../iso/render';
+import { color, visible, type Color } from '../iso/render';
+import type { ForestView } from './forest-light';
 import { rootedQuad } from '../iso/sprite-geometry';
 import type { InfiniteWorld } from './infinite';
 import type { LandscapePiece } from './patches';
-import type { AtlasManifest } from './scene';
 import { LEAF_TIP, streamBoughs, streamDrops, streamGust, type StreamBough } from './stream-study';
 import { TerrainKind } from './terrain';
 
@@ -28,23 +28,12 @@ export function bankPalette(world: InfiniteWorld, piece: LandscapePiece) {
 }
 
 /** Blue-green understorey under the overhang, with a warmer opposite shore. */
-const SHADE = { leaves: [47, 113, 77], wood: [151, 177, 191], petals: .16 } as const;
-const OPEN = { leaves: [116, 169, 80], wood: [220, 228, 204], petals: .24 } as const;
-
-/** Common draw state for one frame. */
-interface StreamView {
-  world: InfiniteWorld;
-  atlas: AtlasManifest;
-  time: number;
-  scale: number;
-  width: number;
-  height: number;
-  screen: (x: number, y: number) => Vec2;
-  commands: DrawCommand[];
-}
+export const SHADED_BARK = [151, 177, 191] as const;
+const SHADE = { leaves: [54, 121, 76], wood: SHADED_BARK, petals: .16 } as const;
+const OPEN = { leaves: [130, 178, 84], wood: [220, 228, 204], petals: .55 } as const;
 
 /** One mask shared across banks. Only the shape and opacity move with the breeze. */
-function mask(view: StreamView, name: string, id: string, p: Vec2, width: number, height: number, opacity: number) {
+function mask(view: ForestView, name: string, id: string, p: Vec2, width: number, height: number, opacity: number) {
   const w = width * view.scale, h = height * view.scale;
   const box = { x: p.x - w / 2, y: p.y - h / 2, width: w, height: h };
   if (!visible(box, view.width, view.height)) return;
@@ -53,13 +42,13 @@ function mask(view: StreamView, name: string, id: string, p: Vec2, width: number
 }
 
 /** Small specular marks and the hanging water bead use the same solid quad path. */
-function mark(view: StreamView, id: string, p: Vec2, width: number, height: number, tint: Color, layer: number) {
+function mark(view: ForestView, id: string, p: Vec2, width: number, height: number, tint: Color, layer: number) {
   const w = width * view.scale, h = height * view.scale;
   view.commands.push({ id, x: p.x - w / 2, y: p.y - h / 2, width: w, height: h, color: tint, layer, depth: 0 });
 }
 
 /** Dapple the actual banks, leaving gaps down the middle of the river. */
-function drawBanks(view: StreamView) {
+function drawBanks(view: ForestView) {
   const { world, screen, time, scale } = view;
   for (const bank of world.bankCover) {
     const p = screen(bank.x, bank.y);
@@ -68,15 +57,16 @@ function drawBanks(view: StreamView) {
     const key = hash(Math.floor(bank.x * 16), Math.floor(bank.y * 16), world.seed);
     const gust = streamGust(world.seed, bank.x, bank.y, time);
     const center = { x: p.x + gust * 22 * scale, y: p.y - gust * 4 * scale };
-    mask(view, 'stream-shade', 'shade/' + bank.id, center, 150 + key * 91, 82 + key * 58, .31 + key * .27);
+    // A soft bank edge under the moving study highlights.
+    mask(view, 'stream-shade', 'shade/' + bank.id, center, 154 + key * 69, 92 + key * 32, .12 + key * .22);
     if (key > .43 && world.weather === 'sun') {
-      mask(view, 'stream-light', 'light/' + bank.id, center, 195, 130, .29 + gust * .29);
+      mask(view, 'stream-light', 'light/' + bank.id, center, 195, 130, .26 + gust * .29);
     }
   }
 }
 
 /** Highlights break up the smooth current without adding agent state. */
-function drawGlints(view: StreamView, bough: StreamBough) {
+function drawGlints(view: ForestView, bough: StreamBough) {
   const { world, time, screen } = view;
   const { path, key } = bough;
   for (let i = 0; i < 64; i++) {
@@ -96,7 +86,7 @@ function drawGlints(view: StreamView, bough: StreamBough) {
 }
 
 /** Pixel arcs spread in a foreshortened circle, drifting with the local current. */
-function drawRing(view: StreamView, bough: StreamBough, id: string, age: number) {
+function drawRing(view: ForestView, bough: StreamBough, id: string, age: number) {
   const { world, screen } = view;
   const { water, path } = bough;
   const t = age / 1.65;
@@ -117,7 +107,7 @@ function drawRing(view: StreamView, bough: StreamBough, id: string, age: number)
 }
 
 /** A bead collects on the end of the leaf, releases, then accelerates to impact. */
-function drawDrops(view: StreamView, bough: StreamBough, tip: Vec2) {
+function drawDrops(view: ForestView, bough: StreamBough, tip: Vec2) {
   const { time, screen } = view;
   const target = screen(bough.water.x, bough.water.y);
   for (const drop of streamDrops(bough, time)) {
@@ -135,7 +125,7 @@ function drawDrops(view: StreamView, bough: StreamBough, tip: Vec2) {
 
 /** Draw the rooted overhang at its true depth. Shade floats below the branch
  * and above the bank. Water contacts stay underneath foreground silhouettes. */
-export function composeStream(view: StreamView): void {
+export function composeStream(view: ForestView): void {
   const { world, atlas, scale, screen, time } = view;
   drawBanks(view);
   for (const bough of streamBoughs(world)) {

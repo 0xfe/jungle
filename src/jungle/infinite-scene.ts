@@ -1,5 +1,8 @@
 /** Project active terrain, grounded sprites and atmosphere into an ordered frame. */
-import { bankPalette, composeStream } from './stream-scene';
+import { drawForestLight, footContact, forestCrowns, inShade } from './forest-light';
+import { drawForestDetail } from './forest-detail';
+import { drawReflections } from './reflections';
+import { bankPalette, composeStream, SHADED_BARK } from './stream-scene';
 import { streamGust } from './stream-study';
 import { animalOneShot,quietAction } from './animal-actions';
 import { animalForm,animalPrefix } from './animal-appearance';
@@ -116,6 +119,8 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
     const p = project({ x: x - view.cameraX, y: y - view.cameraY }, TILE);
     return { x: view.width / 2 + p.x * scale, y: view.height / 2 + (p.y - height) * scale };
   };
+  const forest = { world, atlas, screen, time, scale, commands, width: view.width, height: view.height };
+  const crowns = forestCrowns(world);
   // A full sprite margin prevents visible respawn even at the viewport edges.
   world.spawnHidden=(x,y)=>spawnOutsideView(world,view,x,y);
   let burning:VolcanicWildlifeAgent|undefined;
@@ -133,6 +138,15 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       }
       if(visible(command,view.width,view.height))commands.push(command);
     }
+  };
+  // Apply one cool multiplier to the whole coat, including multipart animals.
+  // Airborne and submerged creatures keep their own lighting and ground shadow.
+  const coat = (id: string, x: number, y: number, size: number, tint: number | readonly [number, number, number], grounded = true) => {
+    if (!grounded) return tint;
+    footContact(forest, id, x, y, size);
+    if (!inShade(crowns, x, y)) return tint;
+    const [r, g, b] = typeof tint === 'number' ? [255, tint, tint] as const : tint;
+    return [Math.round(r * .72), Math.round(g * .84), Math.round(b * .92)] as const;
   };
   const rect = (id: string, x: number, y: number, w: number, h: number, hex: string, opacity: number, layer: number) => {
     const command = { id, x, y, width: w, height: h, color: color(hex, opacity), layer, depth: 0 };
@@ -194,7 +208,10 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
     line('main',x,y,bx,by,wood?1.2:.7);
     if(wood)line('twig',lerp(x,bx,.6),lerp(y,by,.6),bx+Math.cos(p.heading+.8)*.07,by+Math.sin(p.heading+.8)*.07,.65);
   }
-  if (study) composeStream({ world, atlas, screen, time, scale, commands, width: view.width, height: view.height });
+  drawForestLight(forest, crowns);
+  drawForestDetail(forest, crowns);
+  drawReflections(forest, crowns, study);
+  if (study) composeStream(forest);
   composeZen(world,atlas,commands,screen,scale,view.width,view.height,alpha);
   composeVolcanoes(world,atlas,commands,screen,sprite,time,scale,view.width,view.height,alpha);
   for (const record of world.agents) {
@@ -214,8 +231,9 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       for(const [index,piece] of a.pieces.entries()){
         const point=screen(piece.x,piece.y),phase=timePhase+piece.phase;
         if(point.x<-280*scale||point.x>view.width+280*scale||point.y<-170*scale||point.y>view.height+300*scale)continue;
-        const palette = study ? bankPalette(world, piece) : undefined;
-        const gust = palette ? streamGust(world.seed, piece.x, piece.y, time) : 0;
+        const palette = bankPalette(world, piece);
+        const sheltered = study && palette;
+        const gust = sheltered ? streamGust(world.seed, piece.x, piece.y, time) : 0;
         const drawPiece=(style:typeof piece.style,part:number,size:number,opacity:number,underlay=false)=>{
           const root=isGrove(style)&&part<3?patchRoots(piece.variant)[part]:undefined;
           const rx=piece.x+(root?.x??0)*size,ry=piece.y+(root?.y??0)*size;
@@ -224,10 +242,10 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
           const ground=underlay||isGroundPatch(style)||(isGrove(style)&&part===3);
           const cycle=(phase+part*1.73)*Math.PI*2/CONFIG.world.patches.windPeriod;
           const sway = Math.sin(cycle) + .28 * Math.sin(cycle * .63 + piece.x * .2 + piece.y * .14);
-          const breeze = palette ? .2 * sway + gust * (root ? 2.25 : 1.2) : sway;
+          const breeze = sheltered ? .2 * sway + gust * (root ? 2.25 : 1.2) : sway;
           const lean=(ground?(style==='water'?CONFIG.world.patches.sway*.25:0):CONFIG.world.patches.sway)*breeze;
           const weight=root?rustleWeight(hash(index,part,Math.floor(piece.phase*1e6)),CONFIG.world.patches.rustleCoverage,windDetail):0;
-          const flutter=weight*(palette ? .18 + gust : 1)*CONFIG.world.patches.rustlePixels*(Math.sin(cycle*3.1)+.3*Math.sin(cycle*5.3));
+          const flutter=weight*(sheltered ? .18 + gust : 1)*CONFIG.world.patches.rustlePixels*(Math.sin(cycle*3.1)+.3*Math.sin(cycle*5.3));
           // Ground masks share the lowest visible foliage row as their stem base.
           // This moves flower heads with stems, while the soil mask stays still.
           const leaves=atlas.sprites[`patch-${style}-${piece.variant}-${part}-leaves`];
@@ -257,7 +275,9 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
             const box=corners?quadBounds(corners):{x:point.x-s.anchor[0]*z,y:point.y-s.anchor[1]*z+correction,width:s.width*z,height:s.height*z};
             if(!visible(box,view.width,view.height))continue;
             const tint = palette?.leaves ?? CONFIG.world.patches.foliage[piece.tint]!;
-            const rgb = foliage ? tint : palette?.wood ?? [255, 255, 255];
+            // The foot lies within its own crown's dense core. Its bark stays
+            // cool even when upper leaves receive light across the river.
+            const rgb = foliage ? tint : root ? SHADED_BARK : !ground && palette ? palette.wood : [255, 255, 255];
             const density = palette && style === 'flowers' ? palette.petals : 1;
             // Registered soil is translucent; connected ground cover supplies the
             // border instead of an opaque little diamond around every tree group.
@@ -271,13 +291,16 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
         // A wide, porous grass fringe joins compatible neighboring artwork. It is
         // part of the compound sprite, sharing its clock and immutable layout.
         if(world.settings.chance_grass>0&&(isGrove(piece.style)||piece.style==='bush'||piece.style==='flowers'))drawPiece('grass',0,1.04,piece.opacity*.65,true);
+        // Scale only unregistered flowers and reeds. Every tree keeps its
+        // original scale to preserve the footholds used for perching.
+        const variation = hash(index, 12, Math.floor(piece.phase * 1e6));
+        const size = palette && piece.style === 'wet' ? piece.scale * (.48 + .38 * variation)
+          : palette && piece.style === 'flowers' ? piece.scale * (.45 + .26 * variation) : piece.scale;
         for(let part=0;part<(isGrove(piece.style)?4:1);part++){
           if(isGrove(piece.style)&&part<3&&!(piece.trees&(1<<part)))continue;
           // The plain grove shares its trunk registrations with the blossom
           // and fruit variants. Keep a few flowering crowns above the water.
-          const plain = palette && (piece.style === 'bloom' || piece.style === 'fruit') && piece.variant !== 1;
-          // Lower reed beds let the shoreline and contact rings show through.
-          const size = palette && piece.style === 'wet' ? piece.scale * .64 : piece.scale;
+          const plain = palette && (piece.style === 'bloom' || piece.style === 'fruit') && hash(index, part, Math.floor(piece.phase * 1e6)) > .21;
           drawPiece(plain ? 'grove' : piece.style, part, size, piece.opacity);
         }
         // A bounded overlay per selected component, owned by this arrangement.
@@ -290,10 +313,10 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
             const form=Math.floor(hash(index,10,Math.floor(piece.phase*1e6))*ACCENT_FORMS.length);
             const name=ACCENT_FORMS[form]!,s=atlas.sprites[`accent-${name}`];
             if(!s)throw new Error(`Missing landscape accent: ${name}`);
-            const base=screen(x,y),z=scale*(.60+hash(index,11,world.seed)*.95),lean=(Math.sin(phase*(.7+form*.023))+.25*Math.sin(phase*1.9))*.045;
+            const base=screen(x,y),z=scale*(1.12+hash(index,11,world.seed)*.38),lean=(Math.sin(phase*(.7+form*.023))+.25*Math.sin(phase*1.9))*.045;
             const corners=rootedQuad(base,s.width,s.height,s.anchor,z,z,lean),box=quadBounds(corners);
             const rustle=Math.floor(phase*(1+form*.017)/CONFIG.world.patches.accentRustlePeriod*s.frames.length)%s.frames.length;
-            if(visible(box,view.width,view.height))commands.push({...box,corners,id:`${a.id}:accent:${index}`,region:s.frames[rustle],color:[255,255,255,255],layer:2,depth:x+y});
+            if(visible(box,view.width,view.height))commands.push({...box,corners,id:`${a.id}:accent:${index}`,region:s.frames[rustle],color:[255,255,255,palette ? 203 : 255],layer:2,depth:x+y});
             // Wings fold continuously; drifting leaves fade before looping. These
             // decorative insects are components, not independently ticking agents.
             if(index%3===0){
@@ -342,7 +365,8 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       const rest=restingSprite(a.kind,a.repose,d.heading,alpha,animalForm(a.kind,a.coat,a.juvenile));
       const size=a.size*(a instanceof DeerAgent?1.05:a instanceof EcologicalAgent?a.spec.displayScale:1);
       sprite(`${a.id}-shadow`,'shadow',d.x,d.y,.4*a.size,0,1,.2);
-      sprite(a.id,rest.name,d.x,d.y,size,rest.frame,2,1,a.kind==='blackBear'?BEAR_COATS[a.coat]:[255,248,240][a.coat]);
+      const tint = a.kind === 'blackBear' ? BEAR_COATS[a.coat]! : [255,248,240][a.coat]!;
+      sprite(a.id,rest.name,d.x,d.y,size,rest.frame,2,1,coat(a.id,d.x,d.y,a.size,tint));
     } else if (a instanceof DeerAgent) {
       const d = sampleDeer(a, alpha), clip = d.state === 'lower' ? 'raise' : d.state, count = DEER_CLIPS[clip];
       let phase = ['walk', 'run', 'turn'].includes(d.state) ? d.gait % 1 : ((time + a.phase) / 1.2) % 1;
@@ -350,7 +374,7 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       if(clip==='groom'||clip==='play')frame=Math.round(clamp(d.actionTime/4,0,1)*(count-1));
       if (clip === 'raise') { phase = clamp(d.actionTime / HEAD_SECONDS, 0, 1); if (d.state === 'lower') phase = 1 - phase; frame = Math.round(phase * (count - 1)); }
       sprite(`${a.id}-shadow`, 'shadow', d.x, d.y, .4*a.size, 0, 1, .35);
-      sprite(a.id, `${animalPrefix('deer',animalForm('deer',a.coat,a.juvenile))}-${clip}-${directionIndex(d.heading)}`, d.x, d.y, 1.05*a.size, frame, 2, 1, [255,247,237][a.coat]);
+      sprite(a.id, `${animalPrefix('deer',animalForm('deer',a.coat,a.juvenile))}-${clip}-${directionIndex(d.heading)}`, d.x, d.y, 1.05*a.size, frame, 2, 1, coat(a.id,d.x,d.y,a.size,[255,247,237][a.coat]!));
     } else if (a instanceof EcologicalAgent) {
       if(a.kind==='vulture'&&'homeX' in a&&'homeY' in a)sprite(`${a.id}-remains`,'scavenging-remains',Number(a.homeX)+.16,Number(a.homeY),1,0,1.3);
       const d=sampleWildlife(a,alpha),spec=ECO_SPECS[a.kind];
@@ -387,7 +411,9 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       const water=spec.mode==='water',visibility=a.kind==='whale'?clamp((d.altitude+12)/12,0,1):1;
       const heading=a.kind==='crab'?d.heading+Math.PI/2:d.heading;
       if(!water)sprite(`${a.id}-shadow`,'shadow',d.x,d.y,(spec.mode==='air'?.18:.4)*a.size,0,1,.16);
-      sprite(a.id,name,d.x,d.y,a.size*spec.displayScale,pose,water?.8:2,a.kind==='fish'?.65:submerged?.78:visibility,a.kind==='blackBear'?BEAR_COATS[a.coat]:[255,250,243][a.coat],d.altitude);
+      const tint = a.kind === 'blackBear' ? BEAR_COATS[a.coat]! : [255,250,243][a.coat]!;
+      const lit = coat(a.id, d.x, d.y, a.size, tint, !water && !submerged && d.altitude <= 0);
+      sprite(a.id,name,d.x,d.y,a.size*spec.displayScale,pose,water?.8:2,a.kind==='fish'?.65:submerged?.78:visibility,lit,d.altitude);
       if(a.speed>.03&&((a.kind==='bison'&&d.state==='run'&&!submerged)||(a.kind==='beaver'&&submerged))){
         const wake=a.kind==='beaver',clock=lerp(a.previousBreath,a.breathClock,alpha);
         for(let i=0;i<4;i++){
@@ -424,7 +450,9 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       const name=`${animalPrefix(a.kind,animalForm(a.kind,a.coat,a.juvenile))}-${clip}-${directionIndex(d.heading)}`,count=atlas.animalClips?.[name]?.frames??atlas.sprites[name]?.frames.length;
       if(!count)throw new Error(`Unknown wildlife sprite ${name}`);
       sprite(`${a.id}-shadow`,'shadow',d.x,d.y,(a.kind==='toucan'?.2:.4)*a.size,0,1,.22);
-      sprite(a.id,name,d.x,d.y,a.size,Math.min(count-1,Math.floor(phase*((quietAction(d.state)||['takeoff','land','crouch','uncrouch'].includes(d.state))?count-1:count))),2,1,a.kind==='blackBear'?BEAR_COATS[a.coat]:[255,248,240][a.coat],d.altitude);
+      const tint = a.kind === 'blackBear' ? BEAR_COATS[a.coat]! : [255,248,240][a.coat]!;
+      const lit = coat(a.id, d.x, d.y, a.size, tint, d.altitude <= 0);
+      sprite(a.id,name,d.x,d.y,a.size,Math.min(count-1,Math.floor(phase*((quietAction(d.state)||['takeoff','land','crouch','uncrouch'].includes(d.state))?count-1:count))),2,1,lit,d.altitude);
     } else if (a instanceof MoteAgent) {
       const t = lerp(a.previousPhase, a.phase, alpha);
       rect(a.id, point.x + Math.sin(t * .7) * 20 * scale, point.y - (20 + Math.cos(t * .4) * 13) * scale, scale, scale, '#eff4aa', (world.weather === 'dusk' ? .9 : .4) * (.6 + .4 * Math.sin(t) ** 2), 3);
