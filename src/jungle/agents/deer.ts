@@ -1,4 +1,5 @@
 /** Deer family behavior, locomotion and reversible visits to shallow banks. */
+import { passingHeading, stepClear } from '../collisions';
 import { nearestThreat } from '../encounters';
 import { CONFIG } from '../../config';
 import { AnimalContacts } from '../animal-contacts';
@@ -106,8 +107,9 @@ export class DeerAgent implements Agent, DeerSample {
       }
       const backing = this.bank?.phase === 'back';
       const dx = this.target.x - this.x, dy = this.target.y - this.y, distance = Math.hypot(dx, dy);
-      const desired = Math.atan2(dy, dx);
+      let desired = Math.atan2(dy, dx);
       if (distance > .002 && !this.bank) {
+        desired = passingHeading(this, environment, desired, distance);
         const delta = angleDelta(this.heading, desired);
         this.heading += clamp(delta, -DEER_TURN_RATE * dt, DEER_TURN_RATE * dt);
       }
@@ -123,7 +125,8 @@ export class DeerAgent implements Agent, DeerSample {
       const x = this.x + Math.cos(this.heading) * step, y = this.y + Math.sin(this.heading) * step;
       const clear = this.bank ? bankClear(environment, x, y, this.heading, this.size) : environment.canMove(x, y);
       const next = this.gait + step / ((running ? DEER_RUN_STRIDE : DEER_STRIDE) * this.size);
-      if (clear && deerFootfalls(this, environment, dt, x, y, next)) {
+      if (clear && stepClear(this, environment, x, y, this.bank ? 'bank' : 'dry') &&
+          deerFootfalls(this, environment, dt, x, y, next)) {
         this.x = x; this.y = y; this.gait = next;
       } else {
         this.bank = undefined;

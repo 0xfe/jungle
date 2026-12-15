@@ -1,3 +1,4 @@
+/** Riverbank wildlife behavior, including short climbs, hops and swims. */
 import { BinaryReader, BinaryWriter, type AgentEnvironment } from '../../agents';
 import { clamp, lerp } from '../../iso/math';
 import { angleDelta, TAU } from '../animation';
@@ -101,7 +102,7 @@ abstract class BankAgent extends EcologicalAgent {
       if(!this.routeProgress&&Math.abs(delta)>.15){this.heading+=clamp(delta,-dt*4,dt*4);return true;}
       const t=Math.min(1,this.routeProgress+dt/this.routeDuration),u=t*t*(3-2*t);
       const x=lerp(this.routeX,this.target.x,u),y=lerp(this.routeY,this.target.y,u);
-      if(!this.allowed(x,y,env)){this.state='rest';this.timer=3;this.altitude=0;return true;}
+      if(!this.allowed(x,y,env) || !this.stepClear(x, y, env)){this.state='rest';this.timer=3;this.altitude=0;return true;}
       this.x=x;this.y=y;this.routeProgress=t;this.gait=t;this.altitude=Math.sin(t*Math.PI)*6*this.size;
       if(t===1){this.altitude=0;this.state='rest';this.timer=2+this.random.next()*5;}
       return true;

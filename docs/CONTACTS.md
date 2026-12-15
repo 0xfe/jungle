@@ -6,8 +6,10 @@
 | --- | ---: | --- |
 | [Flowering fork](http://localhost:5174/?study=wildlife&seed=2718&x=53.878&y=-97.831&zoom=2) | 6.733 s | A toucan flies right, brakes and settles on a green fork. This stand was pink in M5. |
 | [Grove](http://localhost:5174/?study=wildlife&seed=2718&x=-69.372&y=-59.34&zoom=2) | 9.217 s | A second bird approaches from the right. Watch the twig rebound under its feet. |
-| [Open shore](http://localhost:5174/?study=wildlife&seed=2718&x=-18.212&y=-105.887&zoom=2) | 11.655 s | The lead deer plants a forehoof, pauses and backs up. A fawn stays on shore. |
+| [Open shore](http://localhost:5174/?study=wildlife&seed=2718&x=-104.774&y=-112.441&zoom=2) | 8.859 s | The lead deer plants a forehoof, pauses and backs up. A fawn stays on shore. |
 | [Behind leaves](http://localhost:5174/?study=wildlife&seed=2718&x=-58.667&y=-18.318&zoom=2) | 10.332 s | Look for the ring under the foliage as the deer steps toward the stream. |
+
+The open shore camera changed after [body clearance](COLLISIONS.md) kept a fawn in the former approach path. The published M5 film and measurements below refer to the original shore.
 
 The camera holds while the world updates. **P** starts travel, **0** returns to the camera, and reload repeats the encounter. The exact timing assumes default settings and uninterrupted simulation.
 

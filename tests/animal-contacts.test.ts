@@ -45,10 +45,10 @@ test('schema 24 agents load without contacts and acquire the current layout on s
 /** On a real negative-coordinate bank, record the first shallow plant. */
 function visit() {
   const world = new InfiniteWorld(2718);
-  const bounds = { minX: -23, minY: -110, maxX: -14, maxY: -101 };
+  const bounds = { minX: -110, minY: -117, maxX: -101, maxY: -108 };
   world.ensure(bounds);
-  for (let tick = 0; tick < 706; tick++) world.update(1 / 60);
-  const deer = world.agents.find(a => a.id === 'herd:-5:-27:0');
+  for (let tick = 0; tick < 538; tick++) world.update(1 / 60);
+  const deer = world.agents.find(a => a.id === 'herd:-27:-29:0');
   assert.ok(deer instanceof DeerAgent && deer.bank);
   const hit = deer.contacts.events.find(e => e.material === 'water');
   assert.ok(hit);
@@ -73,7 +73,7 @@ test('a real hoof ring follows the signed shoreline, survives sleep and goes sil
   const view: ForestView = {
     world, atlas: { version: 1, width: 1, height: 1, sprites: {} },
     width: 300, height: 300, commands: [], scale: 1, time: hit.time - .01,
-    screen: (x, y) => ({ x: x + 100, y: y + 200 }),
+    screen: (x, y) => ({ x: x + 200, y: y + 200 }),
   };
   drawHoof(view, hit);
   assert.equal(view.commands.length, 0);
@@ -84,7 +84,7 @@ test('a real hoof ring follows the signed shoreline, survives sleep and goes sil
     const marks = view.commands.filter(c => c.id.includes('/ring/'));
     assert.ok(marks.length > 0);
     for (const c of marks) {
-      const x = c.x + c.width / 2 - 100, y = c.y + c.height / 2 - 200;
+      const x = c.x + c.width / 2 - 200, y = c.y + c.height / 2 - 200;
       assert.ok(world.tileAt(x, y)!.materialAt(x, y) >= TerrainKind.Shallow);
     }
   }
@@ -94,7 +94,7 @@ test('a real hoof ring follows the signed shoreline, survives sleep and goes sil
   restored.ensure(bounds);
   const copy = (w: InfiniteWorld) => jungleAgents.encode([w.agents.find(a => a.id === deer.id)!]);
   assert.deepEqual(copy(restored), expected);
-  world.ensure({ minX: -12, minY: -110, maxX: -9, maxY: -102 });
+  world.ensure({ minX: -99, minY: -117, maxX: -96, maxY: -108 });
   for (let tick = 0; tick < 90; tick++) world.update(1 / 60);
   world.ensure(bounds);
   assert.deepEqual(copy(world), expected);

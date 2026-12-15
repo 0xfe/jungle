@@ -1,3 +1,5 @@
+/** Shared habitat routing, gait, flight and activity transitions. */
+import { actorsClear, stepClear } from '../collisions';
 import { nearestThreat } from '../encounters';
 import { BIRD_FLIGHT, CANOPY_BIRDS, crossingPerch } from '../flight';
 import { BinaryReader, BinaryWriter, ease, herdIntent, type AgentEnvironment } from '../../agents';
@@ -27,6 +29,13 @@ export abstract class EcologicalAgent extends WildlifeAgent {
   }
   if(this.kind==='whale')for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(!habitatAllows('whale',env.sample(x+dx!*.65,y+dy!*.65)))return false;
   return true;
+ }
+ /** Keep air traffic above ground obstacles. Swimmers need wet margins,
+  * while amphibious animals can cross a bank in either direction. */
+ protected stepClear(x: number, y: number, env: AgentEnvironment): boolean {
+  if (this.spec.mode === 'water') return stepClear(this, env, x, y, this.kind === 'whale' ? 'deep' : 'water');
+  if (this.spec.mode === 'amphibious') return stepClear(this, env, x, y, this.kind === 'hippo' ? 'bank' : 'amphibious');
+  return stepClear(this, env, x, y);
  }
  protected routeClear(x:number,y:number,env:AgentEnvironment):boolean {
   const count=Math.ceil(Math.hypot(x-this.x,y-this.y)/.07);
@@ -92,11 +101,18 @@ export abstract class EcologicalAgent extends WildlifeAgent {
   return true;
  }
  /** Fold/unfold wings and settle the feet before/after ordinary airborne travel. */
- private flightTransition(dt:number):boolean {
+ private flightTransition(dt:number, env:AgentEnvironment):boolean {
   if(this.spec.mode!=='air'||!['takeoff','land'].includes(this.state))return false;
   this.motor.stop();this.gait=Math.min(1,this.gait+dt/(this.state==='land'?.7:.5));
   const u=this.gait*this.gait*(3-2*this.gait);
-  this.altitude=this.state==='land'?lerp(this.routeHeight,this.targetAltitude,u):this.routeHeight+3*u;
+  const altitude = this.state === 'land' ? lerp(this.routeHeight, this.targetAltitude, u) : this.routeHeight + 3*u;
+  if (!actorsClear(this, env, this.x, this.y, altitude)) {
+   this.state = this.state === 'land' ? 'travel' : 'rest';
+   this.timer = .3;
+   this.gait = 0;
+   return true;
+  }
+  this.altitude = altitude;
   if(this.gait===1){
    this.state=this.state==='takeoff'?'travel':'rest';this.gait=0;
    this.timer=this.state==='travel'?30:this.spec.rest*(.7+this.random.next()*.6);
@@ -118,7 +134,7 @@ export abstract class EcologicalAgent extends WildlifeAgent {
   if(this.spec.mode==='air'&&this.previous.state==='rest'&&this.state==='travel'){
    this.state='takeoff';this.gait=0;this.routeHeight=this.altitude;
   }
-  if(this.flightTransition(dt))return;
+  if(this.flightTransition(dt, env))return;
   if(this.stationaryAction(dt,env)||this.quietActivity(dt))return;
   if(this.state==='swing'){
    this.routeProgress=Math.min(1,this.routeProgress+dt/this.routeDuration);
@@ -149,12 +165,31 @@ export abstract class EcologicalAgent extends WildlifeAgent {
   const speed=(this.state==='walk'?(this.spec.groundSpeed??this.spec.speed):running?(this.spec.runSpeed??(this.kind==='bison'?.7:this.kind==='tiger'?1:.95)):this.state==='stalk'?.075:this.spec.speed)*this.pace*this.tripPace*(this.juvenile?.88:1)*(flying?(this.flight.powered?1.08:.9):1),accel=running?2.6:this.kind==='elephant'?.22:this.spec.mode==='air'?1.5:.6;
   this.motor.update(Math.min(speed,d/.24,Math.sqrt(2*accel*d)*.65)*Math.max(0,Math.cos(delta)),dt,accel,accel*7);
   const step=Math.min(d,this.speed*dt),x=this.x+Math.cos(this.heading)*step,y=this.y+Math.sin(this.heading)*step;
-  if(this.allowed(x,y,env)){this.x=x;this.y=y;if(this.kind==='whale')this.gait+=dt*(.22+.14*Math.min(1,this.speed/this.spec.speed))*this.pace;else if(!flying)this.gait+=step/((this.state==='walk'?(this.spec.groundStride??this.spec.stride):running?(this.spec.runStride??(this.kind==='boar'?.27:this.kind==='zebra'?.40:this.kind==='bison'?.40:this.kind==='tiger'?.38:.42)):this.spec.stride)*this.size);}
-  else{this.motor.stop();this.state='rest';this.timer=.3;}
-  const previousFlightGait=this.gait;
-  if(flying){
+  const previousFlightGait = this.gait;
+  if (flying) {
    this.gait=this.flight.advance(this.gait,dt,this.targetAltitude-this.altitude,this.pace*this.tripPace,this.random,BIRD_FLIGHT[this.kind]!);
-   this.altitude=ease(this.altitude,this.targetAltitude+this.flight.lift*Math.min(1,d/.4),.55,dt);
+   const altitude = ease(this.altitude,this.targetAltitude+this.flight.lift*Math.min(1,d/.4),.55,dt);
+   if (!this.allowed(x, y, env) || !actorsClear(this, env, x, y, altitude)) {
+    // Never switch to a perched pose in mid-air. Retry at decision cadence.
+    this.motor.stop();
+    if (this.timer > 1 || this.timer <= 0) {
+     this.journey(env, this.kind !== 'seagull');
+     this.timer = .5;
+    }
+    return;
+   }
+   this.x = x; this.y = y; this.altitude = altitude;
+  } else if (this.allowed(x, y, env) && this.stepClear(x, y, env)) {
+   this.x = x; this.y = y;
+   if (this.kind === 'whale') this.gait += dt * (.22 + .14 * Math.min(1, this.speed / this.spec.speed)) * this.pace;
+   else {
+    const runStride = this.spec.runStride ?? (this.kind === 'boar' ? .27 : this.kind === 'zebra' || this.kind === 'bison' ? .40 : this.kind === 'tiger' ? .38 : .42);
+    const stride = this.state === 'walk' ? this.spec.groundStride ?? this.spec.stride : running ? runStride : this.spec.stride;
+    this.gait += step / (stride * this.size);
+   }
+  } else {
+   this.motor.stop(); this.state = 'rest'; this.timer = .3;
+   return;
   }
   if(d<.012||this.timer<=0){
    if(flying){

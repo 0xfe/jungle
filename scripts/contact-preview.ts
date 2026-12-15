@@ -17,7 +17,7 @@ import { createPreview } from './audio-render';
 const shots = [
   { name: 'fork', id: 'flock:13:-24:2', cameraX: 53.878, cameraY: -97.831, start: 5.1, hit: 404 },
   { name: 'grove', id: 'flock:-17:-15:2', cameraX: -69.372, cameraY: -59.34, start: 7.6, hit: 553 },
-  { name: 'shore', id: 'herd:-5:-27:0', cameraX: -18.212, cameraY: -105.887, start: 10, hit: 700 },
+  { name: 'shore', id: 'herd:-27:-29:0', cameraX: -104.774, cameraY: -112.441, start: 7.2, hit: 532 },
   { name: 'cover', id: 'herd:-15:-5:0', cameraX: -58.667, cameraY: -18.318, start: 8.7, hit: 620 },
 ];
 const before = process.argv.includes('--before'), quick = process.argv.includes('--quick');

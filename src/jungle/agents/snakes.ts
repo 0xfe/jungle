@@ -1,3 +1,5 @@
+/** Serpentine transport and support-bound transitions. */
+import { stepClear } from '../collisions';
 import { BinaryReader, BinaryWriter, type AgentEnvironment } from '../../agents';
 import { clamp } from '../../iso/math';
 import { angleDelta, TAU } from '../animation';
@@ -103,7 +105,7 @@ export abstract class SnakeAgent extends EcologicalAgent {
     const acceleration=.22,cruise=this.spec.speed*this.pace*this.tripPace;
     this.motor.update(Math.min(cruise,distance/.35,Math.sqrt(2*acceleration*distance)*.65),dt,acceleration,1.2);
     const step=Math.min(distance,this.speed*dt),x=this.x+Math.cos(this.heading)*step,y=this.y+Math.sin(this.heading)*step;
-    if (!this.allowed(x,y,env)) {this.motor.stop();this.hasSupport=false;this.state='rest';this.timer=3;return;}
+    if (!this.allowed(x,y,env) || !stepClear(this, env, x, y, 'dry', this.hasSupport)) {this.motor.stop();this.hasSupport=false;this.state='rest';this.timer=3;return;}
     this.x=x;this.y=y;this.gait+=step/(this.spec.stride*this.size);
   }
 

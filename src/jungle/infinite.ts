@@ -1,4 +1,6 @@
 /** Chunk streaming, world simulation and deterministic checkpoint storage. */
+import type { Vec2 } from '../iso/math';
+import { clearsDisc, clearsSquare } from './collisions';
 import { Climate } from './weather';
 import { zenAt, zenSitesIn, zenPlants, nearestZen, type ZenSite, type ZenPlant } from './zen-sites';
 import { ZenGardenAgent } from './agents/zen';
@@ -333,6 +335,29 @@ export class InfiniteWorld {
     this.trunks.visit(x - .13, y - .13, x + .13, y + .13, p => { if ((p.x - x) ** 2 + (p.y - y) ** 2 < .13 ** 2) blocked = true; });
     return !blocked;
   }
+  /** Sweep solid geometry independently of land/water habitat. Query only
+   * the root grid cells intersected by the expanded movement bounds. */
+  sweep(from: Vec2, to: Vec2, radius: number): boolean {
+    for (const site of this.pagodas) {
+      if (!clearsSquare(from, to, site.x - 1.2, site.y + .2, .85 + radius)) return false;
+    }
+    for (const hull of this.occupiedLandings) {
+      if (!clearsDisc(from, to, hull, hull.radius + radius)) return false;
+    }
+    for (const v of this.volcanoes) {
+      if (clearsDisc(from, to, v, v.radius * .82 + radius)) continue;
+      // The exposed pool is the approach to the lava encounter.
+      const pool = lavaPoint(v, .82);
+      if (Math.hypot(to.x - pool.x, to.y - pool.y) > 1) return false;
+    }
+    const padding = .13 + radius;
+    let clear = true;
+    this.trunks.visit(Math.min(from.x, to.x) - padding, Math.min(from.y, to.y) - padding,
+      Math.max(from.x, to.x) + padding, Math.max(from.y, to.y) + padding, tree => {
+        if (!clearsDisc(from, to, tree, padding)) clear = false;
+      });
+    return clear;
+  }
   /** Snapshot hulls before updates; one agent's step cannot change another's collision query. */
   private snapshotLandings():void {
     this.occupiedLandings=this.visitors.filter(a=>a.blocksGround).map(a=>({x:a.x,y:a.y,radius:a.radius+.03}));
@@ -355,6 +380,13 @@ export class InfiniteWorld {
       ...{spawnHidden:this.spawnHidden,canLand:(x:number,y:number)=>this.canLand(x,y)},
       perches: (x,y,radius) => {const result: {x:number;y:number;height:number;root:{x:number;y:number}}[]=[];this.trunks.visit(x-radius,y-radius,x+radius,y+radius,p=>{if(Math.hypot(p.x-x,p.y-y)<=radius)result.push({x:p.x+.17,y:p.y,height:treePerchHeight(p),root:{x:p.x,y:p.y}});});return result.sort((a,b)=>a.x-b.x||a.y-b.y);},
       time: this.time, canMove: (x, y) => this.canMove(x, y),
+      depthAt: (x, y) => {
+        // Rim probes need only the material, not elevation, climate or refuge.
+        const material = this.tileAt(x, y)?.materialAt(x, y);
+        if (material === undefined) return undefined;
+        return material === TerrainKind.Deep ? 1 : material >= TerrainKind.Shallow ? .25 : 0;
+      },
+      sweep: (from, to, radius) => this.sweep(from, to, radius),
       canWade: (x, y) => this.canWade(x, y),
       sample: (x, y) => {
         const tile = this.tileAt(x,y), material=tile?.materialAt(x,y), elevation=tile?.heightAt(x,y);

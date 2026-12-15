@@ -12,12 +12,16 @@ export class AgentRandom {
   }
 }
 export interface EnvironmentSample { moisture: number; light: number; wind: number; elevation: number; water: boolean; depth?: number; beach?: boolean; bank?: boolean; refuge?:boolean }
-export interface Neighbor extends Vec2 { id: string; kind: string; speed: number; heading?: number; groupId?: string; juvenile?: boolean; alarm?: number; altitude?:number; stimulus?:LocalStimulus }
+export interface Neighbor extends Vec2 { id: string; kind: string; speed: number; size?: number; heading?: number; groupId?: string; juvenile?: boolean; alarm?: number; altitude?:number; stimulus?:LocalStimulus }
 export interface AgentEnvironment {
   time: number;
   hasStimuli?:boolean;
   sample(x: number, y: number): EnvironmentSample;
   canMove(x: number, y: number): boolean;
+  /** Fast terrain probe. Zero is dry, positive is water, undefined is unloaded. */
+  depthAt?(x: number, y: number): number | undefined;
+  /** Optional continuous clearance against fixed obstacles, independent of terrain type. */
+  sweep?(from: Vec2, to: Vec2, radius: number): boolean;
   /** Optional foot clearance on land or in shallow water. Bodies still use canMove. */
   canWade?(x: number, y: number): boolean;
   perches?(x: number, y: number, radius: number): readonly (Vec2 & { height: number; root?: Vec2 })[];
@@ -28,6 +32,8 @@ export interface Agent extends Vec2 {
   readonly kind: string;
   readonly type: number;
   readonly speed?: number;
+  /** Relative body scale, captured with position for local avoidance. */
+  readonly size?: number;
   readonly heading?: number;
   readonly groupId?: string;
   readonly juvenile?: boolean;

@@ -1,4 +1,5 @@
 /** Shared wildlife motors plus species behavior for toucans, orangutans and jaguars. */
+import { actorsClear, stepClear } from '../collisions';
 import { CONFIG } from '../../config';
 import { AnimalContacts } from '../animal-contacts';
 import { quietAction,type QuietAction } from '../animal-actions';
@@ -124,7 +125,7 @@ export abstract class WildlifeAgent implements Agent {
     const accel=sprint?3.8:.55;
     this.motor.update(Math.min(cruise,d/.22,Math.sqrt(2*accel*d)*.7)*Math.max(0,Math.cos(delta)),dt,accel,sprint?24:6);
     const step=Math.min(d,this.speed*dt),x=this.x+Math.cos(this.heading)*step,y=this.y+Math.sin(this.heading)*step;
-    if(this.within(x,y) && env.canMove(x,y)&&!(this.kind==='jaguar'&&this.pace>.86&&env.sample(x,y).refuge)) {this.x=x;this.y=y;this.gait+=step/((sprint?.43:this.kind==='orangutan'?.16:.18)*this.size);}
+    if(this.within(x,y) && env.canMove(x,y) && stepClear(this, env, x, y) && !(this.kind==='jaguar'&&this.pace>.86&&env.sample(x,y).refuge)) {this.x=x;this.y=y;this.gait+=step/((sprint?.43:this.kind==='orangutan'?.16:.18)*this.size);}
     else {this.motor.stop(); this.state='rest';this.timer=1;}
     if(d<.015 || this.timer<=0) {
       if(this.state==='chase')this.cooldown=30;this.motor.stop();this.state='rest';this.timer=5+this.random.next()*12;}
@@ -203,13 +204,18 @@ export class ToucanAgent extends WildlifeAgent {
     // Even a short hop must approach the foot point from above.
     const step = Math.min(this.speed * dt, Math.max(0, distance - .045) * Math.min(1, 13 * dt));
     const x = this.x + Math.cos(this.heading) * step, y = this.y + Math.sin(this.heading) * step;
-    if (!this.within(x, y) || this.timer <= 0) { this.goAround(env); return; }
-    this.x = x;
-    this.y = y;
     const phase = this.gait;
     this.gait = this.flight.advance(phase, dt, this.targetAltitude - this.altitude, pace,
       this.random, BIRD_FLIGHT.toucan!);
-    this.altitude = ease(this.altitude, this.targetAltitude + Math.max(6, this.flight.lift), .45, dt);
+    const altitude = ease(this.altitude, this.targetAltitude + Math.max(6, this.flight.lift), .45, dt);
+    if (!this.within(x, y) || this.timer <= 0 || !actorsClear(this, env, x, y, altitude)) {
+      this.motor.stop();
+      this.goAround(env);
+      return;
+    }
+    this.x = x;
+    this.y = y;
+    this.altitude = altitude;
     if (distance > .19) return;
     if (!this.supported(env, this.target, this.targetAltitude) ||
         !this.available(env, this.target.x, this.target.y, this.targetAltitude)) { this.goAround(env); return; }
@@ -234,11 +240,18 @@ export class ToucanAgent extends WildlifeAgent {
       }
       const u = Math.min(1, this.gait / TOUCHDOWN);
       const remaining = ((1 - u) / (1 - previous / TOUCHDOWN)) ** 2;
-      this.x = x + (this.x - x) * remaining;
-      this.y = y + (this.y - y) * remaining;
+      const px = x + (this.x - x) * remaining, py = y + (this.y - y) * remaining;
+      const height = lerp(this.flightOrigin, this.targetAltitude, u * u * (3 - 2 * u));
+      if (!actorsClear(this, env, px, py, height)) {
+        this.motor.stop();
+        this.goAround(env);
+        return;
+      }
+      this.x = px;
+      this.y = py;
       this.motor.speed = Math.hypot(this.x - x, this.y - y) * 2 /
         Math.max(dt, (TOUCHDOWN - this.gait) * CONFIG.world.birds.landingSeconds);
-      this.altitude = lerp(this.flightOrigin, this.targetAltitude, u * u * (3 - 2 * u));
+      this.altitude = height;
       if (u === 1) {
         this.motor.stop();
         this.altitude = this.targetAltitude;

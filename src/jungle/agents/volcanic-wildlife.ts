@@ -31,6 +31,7 @@ export class VolcanicWildlifeAgent implements Agent {
   get id(){return this.animal.id;}
   get kind(){return this.animal.kind;}
   get x(){return this.animal.x;} get y(){return this.animal.y;}
+  get size(){return this.animal.size;}
   get speed(){return this.phase==='alive'?this.animal.speed:undefined;}
   get heading(){return this.animal.heading;}get altitude(){return this.animal instanceof WildlifeAgent?this.animal.altitude:0;}
   get groupId(){return this.animal.groupId;}get juvenile(){return this.animal.juvenile;}
