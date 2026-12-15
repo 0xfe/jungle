@@ -1,8 +1,8 @@
+import { testAtlas } from './atlas-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { groundBlend, groundVegetation } from '../src/jungle/ground-blend';
 import { TerrainChunk } from '../src/jungle/terrain';
-import { readFile } from 'node:fs/promises';
 import { InfiniteWorld } from '../src/jungle/infinite';
 import { composeInfinite } from '../src/jungle/infinite-scene';
 import type { AtlasManifest } from '../src/jungle/scene';
@@ -20,7 +20,7 @@ test('ground grades continuously through water, sand, dry grass and jungle; plan
 });
 
 test('paired contour quads cover every complete tile exactly once with registered UVs',async()=>{
-  const atlas:AtlasManifest=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+  const atlas:AtlasManifest=testAtlas();
   const world=new InfiniteWorld(42,'rainforest',undefined,{water:.6,plants:0,animals:0});
   world.ensure({minX:-2,minY:-2,maxX:1,maxY:1});
   const frame=composeInfinite(world,atlas,{width:2200,height:1600,pixelRatio:1,zoom:1,grid:false,cameraX:0,cameraY:0});

@@ -1,3 +1,4 @@
+/** Large wildlife motion, registration and sound checks. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -69,18 +70,23 @@ test('rare solitary tigers, bank hippos and spaced bison herds are seeded and co
 test('all new rigs fit every heading and action; shared pieces reconstruct every pixel',()=>{
  for(const kind of ['tiger','hippo','bison','blackBear'] as const)for(const form of (kind==='hippo'||kind==='bison'?[0,1]:[0])){
   const spec=ECO_SPECS[kind],camera={width:112,height:112,anchor:[56,87] as [number,number],scale:kind==='blackBear'?BEAR_MOTION.bakeScale:spec.cameraScale};
-  for(const [clip,count] of Object.entries(ecoClips(kind)))for(let d=0;d<spec.directions;d++){
-   const frames=Array.from({length:count},(_,i)=>bakeMesh(ecologyMesh(kind,clip,i/(BEAR_ONE_SHOTS.includes(clip)?count-1:count),form),d/spec.directions*Math.PI*2,camera));
-   if(kind==='blackBear')for(const f of frames)for(let edge=0;edge<112;edge++){
-    for(const pixel of [edge,111*112+edge,edge*112,edge*112+111])assert.equal(f.data[pixel*4+3],0,`${kind}/${clip}/${d} clipped edge`);
-   }
-   const source=trimClip({id:`${kind}-${clip}-${d}`,anchor:camera.anchor,frames});
-   assert.ok(source.frames[0]!.width<100&&source.frames[0]!.height<100,source.id);
-   const pieces=spritePieces(source,kind==='blackBear'&&(clip==='run'||clip==='play')?2:3);
-   for(const [i,f] of source.frames.entries()){
-    const joined=new Uint8Array(f.data.length);
-    for(const piece of pieces){const frame=piece.frames[i%piece.frames.length]!,x=source.anchor[0]-piece.anchor[0],y=source.anchor[1]-piece.anchor[1];for(let row=0;row<frame.height;row++)joined.set(frame.data.subarray(row*frame.width*4,(row+1)*frame.width*4),((y+row)*f.width+x)*4);}
-    assert.deepEqual(joined,f.data,source.id);
+  for(const [clip,count] of Object.entries(ecoClips(kind))){
+   // A heading changes the camera only. Share the immutable posed triangles,
+   // keeping every rasterization and pixel-for-pixel reconstruction check.
+   const poses=Array.from({length:count},(_,i)=>ecologyMesh(kind,clip,i/(BEAR_ONE_SHOTS.includes(clip)?count-1:count),form));
+   for(let d=0;d<spec.directions;d++){
+    const frames=poses.map(mesh=>bakeMesh(mesh,d/spec.directions*Math.PI*2,camera));
+    if(kind==='blackBear')for(const f of frames)for(let edge=0;edge<112;edge++){
+     for(const pixel of [edge,111*112+edge,edge*112,edge*112+111])assert.equal(f.data[pixel*4+3],0,`${kind}/${clip}/${d} clipped edge`);
+    }
+    const source=trimClip({id:`${kind}-${clip}-${d}`,anchor:camera.anchor,frames});
+    assert.ok(source.frames[0]!.width<100&&source.frames[0]!.height<100,source.id);
+    const pieces=spritePieces(source,kind==='blackBear'&&(clip==='run'||clip==='play')?2:3);
+    for(const [i,f] of source.frames.entries()){
+     const joined=new Uint8Array(f.data.length);
+     for(const piece of pieces){const frame=piece.frames[i%piece.frames.length]!,x=source.anchor[0]-piece.anchor[0],y=source.anchor[1]-piece.anchor[1];for(let row=0;row<frame.height;row++)joined.set(frame.data.subarray(row*frame.width*4,(row+1)*frame.width*4),((y+row)*f.width+x)*4);}
+     assert.deepEqual(joined,f.data,source.id);
+    }
    }
   }
  }

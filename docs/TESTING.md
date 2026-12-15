@@ -5,6 +5,8 @@
 Start with the affected file or group. The focused commands use Node's test runner with `tsx`. They skip the site build, asset preparation, type checking and snapshots.
 
 ```sh
+npm run test:focus -- fidelity
+npm run test:watch -- fidelity
 npm run test:focus -- tests/stream-sound.test.ts
 npm run test:focus -- audio
 npm run test:focus -- depth
@@ -16,6 +18,8 @@ npm run test:watch -- audio
 npm run test:watch -- tests/core.test.ts tests/agents.test.ts
 ```
 
+- **fidelity** covers pose curves and joint positions, swept clearance, shadow projection, indexed triangles and delivery round trips. Run it before baking. It needs neither the real atlas nor a browser.
+- **atlas** runs the 13 integration files that share the real manifest. Prepare assets first. Use a file or a test name for a narrower check. The [fidelity preview](FIDELITY.md) also compares final pixels with and without empty-frame elimination.
 - **audio** covers synthesis, playback, configuration, recordings, stream sound and `tests/soundscape*.test.ts`.
 - **journey** covers opening searches, quiet visits, navigation, regional groups, signed boundaries and weather without the atlas. Run `npm run test:focus -- tests/volcanoes.test.ts --test-name-pattern="quiet visits"` for the dormant volcano rendering check with prepared assets. [Journey review](JOURNEY.md) has the slower film and 20-minute simulation commands.
 - **contacts** covers toucan landings, deer visits, replay, sound and shoreline clipping without an atlas. For the four [wildlife scenes](CONTACTS.md), run `npm run contacts:preview -- --quick` with a prepared atlas.
@@ -37,6 +41,14 @@ The atlas fingerprint excludes movement and agent serialization files. Changing 
 On the M1 development Mac, the headless suite took 205 seconds. One exhaustive rig test took 194 seconds, overlapping other files. The focused audio group ran in 0.6 seconds and the fast group in 2.4 seconds before the M2 additions. Timings depend on the machine and concurrent work.
 
 For M6, the 26 journey checks took 0.94 s. The combined audio and journey selection took 1.38 s for 60 tests. The 325-test run before the two final sound regressions took 253 s. Run the long replays in the background after tuning. Run timing comparisons separately from atlas work and full tests. The volcano suite parses the shared manifest lazily once per process.
+
+## Keeping feedback fast
+
+On the follow-up build, `npm run test:focus -- fidelity` took 0.26 s for 22 tests and the full Node suite took 78.04 s for 348 tests. The first integration pass took 174.64 s for 346 tests before the extra mesh sharing and targeted accent lookup. Timings exclude asset verification, compilation and snapshots. The runs shared the machine with different background tasks, so use them as rough planning estimates.
+
+The full suite loads the generated manifest in one worker. The other files stay isolated and run concurrently. Keep `testAtlas()` read-only. Add new consumers to `scripts/test-files.mjs` so they can share it. Unlisted files still run in their own worker. Only the full suite and the explicit `atlas` group combine tests this way.
+
+For form or camera edits, start with `npm run test:watch -- fidelity`. Start the affected raster checks in the background when a pose stabilizes. For a buck, use `npm run test:focus -- tests/animation.test.ts --test-name-pattern=antlers`. For a new species, check every heading and clip. The exhaustive tests reuse posed geometry for each view, so there is no need to cut angle coverage. Save the full bake for the first integrated review or a change that affects the packed pixels.
 
 ## When to widen the checks
 

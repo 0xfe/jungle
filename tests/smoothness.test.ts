@@ -1,11 +1,11 @@
+import { testAtlas } from './atlas-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { FixedClock } from '../src/iso/math';
 import { SpatialGrid } from '../src/iso/spatial';
 import { createWorld, invalidateLayout, updateWorld, walkable } from '../src/jungle/world';
 import { composeScene, sampleDeer, type AtlasManifest } from '../src/jungle/scene';
-const atlas: AtlasManifest = JSON.parse(await readFile('public/assets/jungle.json', 'utf8'));
+const atlas: AtlasManifest = testAtlas();
 const view = { width: 900, height: 600, zoom: 1, panX: 0, panY: 0, grid: false };
 
 test('144 Hz presentation interpolates between 60 Hz ticks without mutating physics', () => {

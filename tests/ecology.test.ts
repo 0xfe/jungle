@@ -1,3 +1,5 @@
+/** Habitat, motion, projection and geometry checks for ecological species. */
+import { testAtlas } from './atlas-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AgentSystem,type AgentEnvironment} from '../src/agents';
@@ -78,17 +80,19 @@ test('tree stands are mostly upright, locally consistent and have small porous r
 
 test('new articulated models have transparent margins in every heading and action',()=>{
  for(const kind of ECO_KINDS){const spec=ECO_SPECS[kind],camera={width:112,height:112,anchor:[56,87] as [number,number],scale:spec.cameraScale};
-  for(const clip of Object.keys(ecoClips(kind)))for(let d=0;d<spec.directions;d++)for(const p of [0,.25,.5,.75]){
-   const image=bakeMesh(ecologyMesh(kind,clip,p),d/spec.directions*Math.PI*2,camera);
-   for(let i=0;i<112;i++)assert.equal(image.data[i*4+3]!+image.data[(111*112+i)*4+3]!+image.data[i*112*4+3]!+image.data[(i*112+111)*4+3]!,0,`${kind}/${clip}/${d}`);
+  for(const clip of Object.keys(ecoClips(kind)))for(const p of [0,.25,.5,.75]){
+   const mesh=ecologyMesh(kind,clip,p);
+   for(let d=0;d<spec.directions;d++){
+    const image=bakeMesh(mesh,d/spec.directions*Math.PI*2,camera);
+    for(let i=0;i<112;i++)assert.equal(image.data[i*4+3]!+image.data[(111*112+i)*4+3]!+image.data[i*112*4+3]!+image.data[(i*112+111)*4+3]!,0,`${kind}/${clip}/${d}`);
+   }
   }
  }
 });
 
 test('marine presentation hides submerged whales, draws a surfaced blow and keeps fish below glints',async()=>{
- const {readFile}=await import('node:fs/promises');
  const {composeInfinite,cameraBounds}=await import('../src/jungle/infinite-scene');
- const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+ const atlas=testAtlas();
  const w=new InfiniteWorld(2718),p=w.wildlifeLandmark('whale');
  const view={width:1000,height:700,pixelRatio:1,zoom:1.35,grid:false,cameraX:p.x,cameraY:p.y};w.ensure(cameraBounds(view));
  const whale=w.agents.find(a=>a.kind==='whale') as WhaleAgent;

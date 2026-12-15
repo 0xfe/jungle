@@ -1,6 +1,6 @@
 /** Render the real grove and river masks, including a streamed return trip. */
+import { testAtlas } from './atlas-fixture';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import sharp from 'sharp';
 import { MemoryRenderer, type DrawCommand } from '../src/iso/render';
@@ -12,7 +12,7 @@ import { cameraBounds, cameraScale, composeInfinite } from '../src/jungle/infini
 import type { AtlasManifest } from '../src/jungle/scene';
 import { TILE } from '../src/jungle/geometry';
 
-const atlas: AtlasManifest = JSON.parse(await readFile('public/assets/jungle.json', 'utf8'));
+const atlas: AtlasManifest = testAtlas();
 const bend = { cameraX: -99.73, cameraY: 81.34, width: 960, height: 540, zoom: 1.4, pixelRatio: 1, grid: false };
 
 test('a moving deer shares its tree’s shade and keeps its contact directly beneath its feet', () => {

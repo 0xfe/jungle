@@ -1,6 +1,8 @@
+/** Registered wind masks, roots and display-time animation. */
+import { ACCENT_FORMS } from '../src/jungle/accents';
+import { testAtlas } from './atlas-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { AnimationBudget } from '../src/iso/animation-budget';
 import { crownBands, rustleWeight } from '../src/jungle/landscape-wind';
 import { rootedQuad } from '../src/iso/sprite-geometry';
@@ -32,7 +34,7 @@ test('crown bands keep roots and mask registration, contiguous UVs and affine Ca
 });
 
 test('all landscape foliage moves, flower heads follow stems, and ground soil stays fixed', async () => {
-  const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+  const atlas=testAtlas();
   const world=new InfiniteWorld(2718),view={width:900,height:700,pixelRatio:1,zoom:1,grid:false,cameraX:0,cameraY:0};
   for(const style of PATCH_KINDS){
     const patch=new LandscapePatchAgent('wind',0,0,[{style,variant:0,tint:0,trees:isGrove(style)?7:0,x:0,y:0,scale:1,opacity:1,phase:0}]);
@@ -69,20 +71,23 @@ test('animation detail responds gradually to sustained CPU load and recovers wit
 });
 
 test('landscape accents share atlas regions, rooted animation and exact sleeping continuation',async()=>{
- const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+ const atlas=testAtlas();
  const world=new InfiniteWorld(2718,'rainforest',undefined,{water:0});
  world.ensure({minX:-4,minY:-4,maxX:4,maxY:4});
  const patch=new LandscapePatchAgent('accents',0,0,Array.from({length:6},(_,i)=>({style:'flowers' as const,variant:0,tint:0,trees:0,x:(i%3)-1,y:Math.floor(i/3),scale:1,opacity:1,phase:i*.7})));
  world.agents=[patch];const view={width:900,height:700,pixelRatio:1,zoom:1,grid:false,cameraX:0,cameraY:0};
  const accents=()=>composeInfinite(world,atlas,view,1).commands.filter(c=>c.id.includes(':accent:')||c.id.includes(':flutter:'));
  const before=accents();assert.ok(before.length>2&&before.length<=12);
- for(const c of before)assert.ok(Object.entries(atlas.sprites).some(([id,s])=>id.startsWith('accent-')&&(s as {frames:unknown[]}).frames.includes(c.region)));
+ // Only the registered botanical clips can supply these regions.
+ const clips=[...ACCENT_FORMS,'flowers','bush','butterfly','leaf'].map(name=>atlas.sprites['accent-'+name]!);
+ const clipFor=(c:DrawCommand)=>clips.find(s=>c.region&&s.frames.includes(c.region));
+ for(const c of before)assert.ok(clipFor(c));
  patch.previousPhase=patch.phase=1;
  const after=accents();assert.notDeepEqual(after,before);
  assert.ok(before.some(c=>c.id.includes(':accent:')&&after.find(n=>n.id===c.id)?.region!==c.region),'leaf/petal atlas frames advance separately from rooted waving');
  for(const c of before.filter(c=>c.id.includes(':accent:'))){
   const next=after.find(n=>n.id===c.id)!;
-  const s=Object.values(atlas.sprites).find((s:any)=>s.frames.includes(c.region)) as {width:number;height:number;anchor:number[]};
+  const s=clipFor(c)!;
   const root=(command:DrawCommand)=>{const q=command.corners!;return {x:q[0].x+(q[1].x-q[0].x)*s.anchor[0]!/s.width+(q[2].x-q[0].x)*s.anchor[1]!/s.height,y:q[0].y+(q[2].y-q[0].y)*s.anchor[1]!/s.height};};
   assert.ok(Math.abs(root(c).x-root(next).x)<1e-9);assert.ok(Math.abs(root(c).y-root(next).y)<1e-9);
  }

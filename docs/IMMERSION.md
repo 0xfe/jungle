@@ -6,6 +6,8 @@ See [the playable M1 study](STREAM-STUDY.md) for the comparison, measurements an
 
 Keep the isometric pixel art, the saturated flashes of color and the pleasure of wandering forever. Aim for realism in **how the forest behaves**. You should be able to hear water before seeing it, follow a passing gust by watching the light, and notice when the birds go quiet.
 
+[The fidelity follow-up](FIDELITY.md) covers the higher-density artwork, gait and wing changes, ground shadows, collision handling, recorded sound and fast review commands after M6.
+
 ## The first minute
 
 Imagine arriving under a dark crown. Between two trunks, a narrow strip of water catches the light. The stream is off to your right. You can follow it by ear even with your eyes closed.

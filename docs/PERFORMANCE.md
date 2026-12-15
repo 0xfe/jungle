@@ -2,6 +2,21 @@
 
 The browser now streams a world instead of drawing a fixed 16-tile island. Performance is bounded by the active viewport and cache policies, not distance traveled. See [streaming](STREAMING.md) for exact counter/memory semantics.
 
+## Fidelity follow-up
+
+The [paired review](FIDELITY.md) used seed 2718 on macOS arm64 with Node 26.13. Each 960 × 540 view starts a fresh world, warms up for 30 frames, then measures 120 frames. Times include composition and vertex encoding. They exclude simulation, rasterization and display. Medians describe this run. The bend's p95 increased even though its median decreased.
+
+| View | M6 median / p95 ms | Updated median / p95 ms | Median quads | Dynamic vertex bytes per frame |
+| --- | --- | --- | --- | --- |
+| Pond (9, −3) | 5.81 / 10.65 | 4.59 / 7.24 | 4,495 → 5,037 | 863,040 → 644,736 |
+| Bend (−99.73, 81.34) | 2.74 / 4.75 | 2.47 / 5.33 | 2,830 → 2,932 | 543,360 → 375,296 |
+| Trees (−18.9, 0.97) | 1.96 / 4.10 | 1.94 / 3.95 | 1,626 → 1,707 | 312,192 → 218,496 |
+
+- Indexed triangles cut the dynamic buffer from 192 to 128 bytes per quad, with a single 196,596-byte index buffer. Empty-frame removal skipped 312 commands per sampled pond frame on average. The 15 sampled images matched byte for byte with culling disabled.
+- The atlas grew from 43.44 to 63.63 MiB decoded, with 421,679 unique regions on a single 4096 × 4072 page. This leaves only 24 rows. The PNG is 6.66 MiB. The compressed browser manifest grew from 17.64 to 25.10 MiB, and expands to 122.89 MiB of packed JSON. These figures exclude GPU copies, JS objects, decompression buffers and other page assets.
+- Additional clearance checks have a CPU cost. With 157 animals and 192 active tiles at the shore, 600 simulation ticks after 300 warmups took 0.65–0.74 ms median versus 0.28–0.36 ms for M6 on a loaded machine. Those are simulation-only measurements.
+- With all effects enabled the offline audio preview decodes 14,584,168 bytes. The extra WAV files add 912,788 bytes on disk.
+
 ## M6 opening and travel
 
 [Review and reproduction](JOURNEY.md) · [M1 study](STREAM-STUDY.md) · [Regional samples](REGIONAL-VARIETY.md)

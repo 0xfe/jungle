@@ -1,4 +1,6 @@
 /** Run selected tests with Node's native runner, without preparing the atlas or building the site. */
+import { normalize } from 'node:path';
+import { atlasTests } from './test-files.mjs';
 import { readdirSync } from 'node:fs';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
@@ -9,10 +11,14 @@ const audio = [
   ...readdirSync('tests').filter(name => /^soundscape.*\.test\.ts$/.test(name)),
 ];
 const groups = new Map([
+  ['atlas', ['../scripts/test-atlas.mjs']],
+  ['all', ['../scripts/test-atlas.mjs', ...readdirSync('tests').filter(
+    name => /\.test\.(?:ts|mjs)$/.test(name) && !atlasTests.has(name))]],
+  ['fidelity', ['animal-kinematics.test.ts', 'collisions.test.ts', 'wildlife-shadow.test.ts', 'quad-batch.test.ts', 'atlas-delivery.test.mjs']],
   ['audio', audio],
   ['journey', ['opening.test.ts', 'visit.test.ts', 'navigation.test.ts', 'regions.test.ts', 'weather.test.ts']],
   ['weather', ['weather.test.ts', 'weather-motion.test.ts', 'weather-audio.test.ts']],
-  ['contacts', ['contact-sound.test.ts', 'toucan-contact.test.ts', 'deer-contact.test.ts', 'animal-contacts.test.ts']],
+  ['contacts', ['collisions.test.ts', 'contact-sound.test.ts', 'toucan-contact.test.ts', 'deer-contact.test.ts', 'animal-contacts.test.ts']],
   // The occlusion case uses the prepared atlas. No build or rebake here.
   ['depth', ['canvas-tint.test.ts', 'forest-detail.test.ts', 'forest-light.test.ts', 'reflections.test.ts']],
   ['fast', [...audio, 'agents.test.ts', 'core.test.ts', 'navigation.test.ts',
@@ -29,7 +35,7 @@ for (const arg of process.argv.slice(2)) {
   } else if (arg.startsWith('--test-name-pattern=')) {
     patterns.push(arg.slice('--test-name-pattern='.length));
   } else if (groups.has(arg)) {
-    for (const name of groups.get(arg)) files.add('tests/' + name);
+    for (const name of groups.get(arg)) files.add(normalize('tests/' + name));
   } else if (/^(?:\.\/)?tests\/[^/]+\.test\.(?:ts|mjs)$/.test(arg)) {
     files.add(arg.replace(/^\.\//, ''));
   } else {

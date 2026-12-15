@@ -1,3 +1,4 @@
+/** Sanctuary population, motion, audio and registered artwork. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { InfiniteWorld, faunaPlan } from '../src/jungle/infinite';
@@ -122,8 +123,12 @@ test('sanctuary music attenuates with distance and respects environment mute and
  assert.ok(m.update(near,.1).beds.zen>0);assert.equal(m.update(far,.1).beds.zen,0);assert.equal(m.update(near,.1,undefined,false).beds.zen,0);
  assert.equal(m.update(near,.1,{master:1,wildlife:1,ambience:0}).beds.zen,0);
 });
+// Read-only source pixels shared by the bell and reconstruction checks.
+let baked: ReturnType<typeof bakeZen> | undefined;
+function sanctuarySprites() { return baked ??= bakeZen(); }
+
 test('pagoda hanging ornaments have registered, nonempty looping poses',async()=>{
- const sprites=await bakeZen(),bells=sprites.filter(s=>s.id.startsWith('zen-bell-'));
+ const sprites=await sanctuarySprites(),bells=sprites.filter(s=>s.id.startsWith('zen-bell-'));
  assert.equal(bells.length,ZEN_BELLS.length);
  for(const bell of bells){
   assert.equal(bell.frames.length,32);
@@ -135,7 +140,7 @@ test('pagoda hanging ornaments have registered, nonempty looping poses',async()=
  assert.equal(ZEN_TEMPLE.size,2.1);
 });
 test('registered sanctuary pieces reconstruct every original baked pose exactly',async()=>{
- for(const s of await bakeZen()){
+ for(const s of await sanctuarySprites()){
   const parts=spritePieces(s,s.id.startsWith('zen-pagoda-')?4:2),first=s.frames[0]!;
   for(let f=0;f<s.frames.length;f++){
    const data=new Uint8Array(first.data.length);

@@ -1,4 +1,5 @@
 /** Landscape generation, composition and source coverage. */
+import { testAtlas } from './atlas-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -55,7 +56,7 @@ test('group animation and vector templates continue exactly through checkpoints'
  assert.deepEqual(w.agents.filter(a=>a instanceof LandscapePatchAgent),restored.agents.filter(a=>a instanceof LandscapePatchAgent));
 });
 test('shared masked groups cover every structural variant, keep atlas limits and sort trunks at their own depth',async()=>{
- const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+ const atlas=testAtlas();
  assert.ok(atlas.stats.rgbaBytes<=64*1048576);
  for(const kind of PATCH_KINDS)for(let v=0;v<4;v++)assert.ok(atlas.sprites[`patch-${kind}-${v}-0-leaves`]);
  const w=new InfiniteWorld(),view={width:1000,height:700,pixelRatio:1,zoom:1,grid:false,cameraX:-30,cameraY:-8};w.ensure(cameraBounds(view));
@@ -103,7 +104,7 @@ test('mature forest keeps dense stands alongside occasional grassy clearings',()
 });
 
 test('compound wind moves between simulation ticks with fixed, registered trunk feet',async()=>{
- const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+ const atlas=testAtlas();
  const w=new InfiniteWorld(2718),view={width:1000,height:700,pixelRatio:1,zoom:1,grid:false,cameraX:-30,cameraY:-8};w.ensure(cameraBounds(view));
  const group=w.agents.find(a=>a instanceof LandscapePatchAgent&&a.pieces.some(p=>p.style==='grove'&&p.trees===7)) as LandscapePatchAgent;
  const index=group.pieces.findIndex(p=>p.style==='grove'&&p.trees===7),piece=group.pieces[index]!;
@@ -117,14 +118,14 @@ test('compound wind moves between simulation ticks with fixed, registered trunk 
    const id=`${group.id}:${index}:grove:${part}:${mask}`;
    const bands=frame.commands.filter(c=>c.id===id||c.id.startsWith(`${id}:wind`));
    const c=bands.reduce((a,b)=>a.region!.y>b.region!.y?a:b);
-   const s=atlas.sprites[`patch-grove-${piece.variant}-${part}-${mask}`],root=patchRoots(piece.variant)[part]!;
+   const s=atlas.sprites[`patch-grove-${piece.variant}-${part}-${mask}`]!,root=patchRoots(piece.variant)[part]!;
    const u=(s.anchor[0]+(root.x-root.y)*96)/s.width;
-   const row=(s.anchor[1]+(root.x+root.y)*48)*s.frames[0].height/s.height;
-   const v=(row-(c.region!.y-s.frames[0].y))/c.region!.height;
+   const row=(s.anchor[1]+(root.x+root.y)*48)*s.frames[0]!.height/s.height;
+   const v=(row-(c.region!.y-s.frames[0]!.y))/c.region!.height;
    const q=c.corners!;assert.ok(q);
    const foot={x:q[0].x+u*(q[1].x-q[0].x)+v*(q[2].x-q[0].x),y:q[0].y+u*(q[1].y-q[0].y)+v*(q[2].y-q[0].y)};
    const old=feet.get(`${part}`);if(old){assert.ok(Math.abs(old.x-foot.x)<1e-9);assert.ok(Math.abs(old.y-foot.y)<1e-9);}else feet.set(`${part}`,foot);
-   assert.equal(bands.reduce((sum,b)=>sum+b.region!.height,0),s.frames[0].height);
+   assert.equal(bands.reduce((sum,b)=>sum+b.region!.height,0),s.frames[0]!.height);
    if(part===0&&mask==='leaves')tops.push(bands[0]!.corners![0].x);
   }
  }

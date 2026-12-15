@@ -1,3 +1,4 @@
+import { testAtlas } from './atlas-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { riverField, riverPaths, riverParticle } from '../src/jungle/rivers';
@@ -45,9 +46,8 @@ test('open woodland favors deer and small snakes, dense cover favors predators, 
 });
 
 test('stream presentation includes downstream foam and twigs and is stable when time is paused',async()=>{
-  const {readFile}=await import('node:fs/promises');
   const {composeInfinite,cameraBounds}=await import('../src/jungle/infinite-scene');
-  const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+  const atlas=testAtlas();
   const world=new InfiniteWorld(2718),p=world.riverLandmark();
   const view={width:1100,height:750,pixelRatio:1,zoom:1.25,grid:false,cameraX:p.x,cameraY:p.y};world.ensure(cameraBounds(view));
   const flow=()=>composeInfinite(world,atlas,view,1).commands.filter(c=>c.id.startsWith('river:'));

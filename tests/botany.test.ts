@@ -1,6 +1,6 @@
+import { testAtlas } from './atlas-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { scatterCell } from '../src/iso/distribution';
 import { rootedQuad } from '../src/iso/sprite-geometry';
 import { quadUV } from '../src/iso/quad';
@@ -48,7 +48,7 @@ test('forest individuals vary within stands and retain exact appearance after sl
 });
 
 test('all botanical forms are present inside the shared atlas budget; vines pin their attachment',async()=>{
- const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+ const atlas=testAtlas();
  for(const [kind,counts] of [['tree',TREE_FORMS],['plant',PLANT_FORMS]] as const)
   for(let species=0;species<4;species++)for(let form=0;form<counts[species]!;form++)assert.ok(atlas.sprites[`${kind}-${species}${form?`-form-${form}`:''}`]);
  assert.ok(atlas.stats.rgbaBytes<=64*1048576);

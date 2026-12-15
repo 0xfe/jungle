@@ -1,6 +1,6 @@
 /** Placement, motion and audiovisual synchronization for the optional stream camera. */
+import { testAtlas } from './atlas-fixture';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { CONFIG } from '../src/config';
 import { InfiniteWorld } from '../src/jungle/infinite';
@@ -57,7 +57,7 @@ test('wind travels from left to right, with a quiet interval between gusts', () 
 });
 
 test('the same impact drives a falling bead, one expanding ring and the sound window', async () => {
-  const atlas: AtlasManifest = JSON.parse(await readFile('public/assets/jungle.json', 'utf8'));
+  const atlas: AtlasManifest = testAtlas();
   const world = new InfiniteWorld(2718);
   world.ensure(cameraBounds(view));
   const bough = streamBoughs(world)[0]!;
