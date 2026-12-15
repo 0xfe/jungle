@@ -1,3 +1,4 @@
+/** Landscape generation, composition and source coverage. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -64,7 +65,9 @@ test('shared masked groups cover every structural variant, keep atlas limits and
  const frame=composeInfinite(w,atlas,view),parts=frame.commands.filter(c=>c.id.startsWith(`${group.id}:`));
  for(let i=0;i<3;i++){const root=patchRoots(piece.variant)[i]!;assert.ok(Math.abs(parts.find(c=>c.id===`${group.id}:${index}:grove:${i}:leaves`)!.depth-(piece.x+root.x*piece.scale+piece.y+root.y*piece.scale))<1e-9);}
  const deps=JSON.parse(await readFile('assets/derived.json','utf8')).sources;
- for(const path of ['scripts/art/black-bear-model.ts','src/jungle/agents/black-bear.ts','src/jungle/regions.ts','assets/source/landscape-color-groves.png','assets/source/landscape-color-ground.png','assets/variety-prompts.json','scripts/art/landscape-patches.ts','src/jungle/patches.ts','assets/source/landscape-groves.png','assets/source/landscape-ground.png'])assert.ok(deps[path]);
+  // A pose edit changes pixels. An agent decision must leave the bake reusable.
+ for(const path of ['scripts/art/black-bear-model.ts','src/jungle/bear-motion.ts','src/jungle/regions.ts','assets/source/landscape-color-groves.png','assets/source/landscape-color-ground.png','assets/variety-prompts.json','scripts/art/landscape-patches.ts','src/jungle/patches.ts','assets/source/landscape-groves.png','assets/source/landscape-ground.png'])assert.ok(deps[path], path);
+  assert.equal(deps['src/jungle/agents/black-bear.ts'], undefined);
 });
 
 test('arrangements join across ownership borders and use correlated, non-grid footprints',()=>{

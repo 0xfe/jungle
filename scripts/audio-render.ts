@@ -1,9 +1,10 @@
-/** Offline stereo rendering, phrase measurements and weather onset logs. */
+/** Offline stereo rendering, phrase measurements and contact onset logs. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BED_KINDS, BIRD_KINDS, decodePcmWav, SOUND_KINDS, synthesize,
   type SoundBuffer, type SoundFrame, type SoundScene } from '../src/audio';
 import { birdTake, loopPhase, streamRate, type FieldBank } from '../src/audio/field';
-import { PATTER, synthesizeStudy } from '../src/audio/study';
+import { ANIMAL_HITS, PATTER, synthesizeStudy } from '../src/audio/study';
+import { impactTuning } from '../src/audio/study-mix';
 import { CONFIG } from '../src/config';
 
 /** Every comparison starts with independent voices, level ramps and counters. */
@@ -30,6 +31,7 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
         bank.set(kind, take ?? synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
       }
       for (const kind of PATTER) bank.set(kind, synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
+      if (spatial) for (const kind of ANIMAL_HITS) bank.set(kind, synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
     }
   }
 
@@ -120,15 +122,15 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
       const take = kind === 'bird' ? birdTake(event.take) : undefined;
       const clip = take && bank.has(take) ? take : kind;
       const contact = 'material' in event ? { id: event.id, impactTime: event.time, material: event.material } : {};
-      const tuning = 'material' in event ? kind === 'drip' ? { gain: 1, speed: 1 } : sounds.rain : sounds[event.kind];
-      const speed = rate * tuning.speed;
+      const tuning = 'material' in event ? impactTuning(event.kind, sounds) : sounds[event.kind];
+      const speed = rate * (tuning?.speed ?? 1);
       if (BIRD_KINDS.some(bird => bird === kind)) {
         const pcm = bank.get(clip)!;
         const duration = pcm.channels[0]!.length / (speed * pcm.sampleRate);
         allBirds.add(time, duration);
         if (gain >= .16) strongerBirds.add(time, duration);
       }
-      const played = addSound(clip, time, gain * tuning.gain * frame.master, pan, speed);
+      const played = addSound(clip, time, gain * (tuning?.gain ?? 1) * frame.master, pan, speed);
       events.push({ time, kind, gain, pan, rate, clip, ...contact, played });
     }
   }

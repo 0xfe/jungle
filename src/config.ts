@@ -183,7 +183,16 @@ export const CONFIG = {
        * Change these to red/brown for seasonal leaves; there are only three shared tints. */
       foliage: [[110,184,49],[96,166,48],[128,192,60]] as readonly (readonly [number,number,number])[],
     },
+    deer: {
+      /** Only the forefeet may reach the shallow depth band. Deep water is 1. */
+      maxDepth: .25,
+      /** Probability of investigating a safe bank on a calm adult outing. */
+      bankChance: .36,
+    },
     birds: {
+      /** Seconds to brake and fold the wings, then minimum seconds holding the perch. */
+      landingSeconds: .72,
+      perchRestSeconds: 3,
       /** Chance of a canopy bird choosing a nearby perch across water per trip. */
       crossingChance: .18,
       /** Maximum search radius and extra owner-territory margin, in tiles. */
@@ -292,6 +301,14 @@ export const CONFIG = {
     statsSamples: 120,
   },
   audio: {
+    contacts: {
+      /** Linear gains at full wildlife volume. */
+      hoof: .12, splash: .26, flutter: .24,
+      /** Hearing ranges as fractions of the listening radius. */
+      hoofRange: .35, splashRange: .5, flutterRange: .7,
+      /** Proportion of dry steps audible within range. */
+      dryChance: .32,
+    },
     /** Allow sound on mobile after the explicit Play gesture. */
     mobileEnabled: true,
     /** Maximum milliseconds for the optional field recordings, concurrent with loading the atlas. */

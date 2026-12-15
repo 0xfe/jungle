@@ -1,7 +1,8 @@
 /** Lazy Web Audio adapter. One context shares decoded buffers, loops and a bounded voice pool. */
 import { BED_KINDS, SOUND_KINDS, type AudioSink, type BedKind, type AudioKind, type SoundFrame } from './mixer';
 import { synthesize, type SoundBuffer, type SoundTuning, type SoundKind } from './synthesis';
-import { PATTER, synthesizeStudy, type StudyKind } from './study';
+import { synthesizeStudy, type StudyKind } from './study';
+import { impactTuning } from './study-mix';
 import { birdTake, loopPhase, streamRate, type FieldBank, type FieldKind } from './field';
 import { STREAM_SLOTS } from './spatial';
 
@@ -135,9 +136,9 @@ export class WebAudioSink implements AudioSink {
         if (kind !== 'drip') this.startLoop(kind, 1, true);
       }
     }
-    // Share each material's short transient across every contact in the shower.
-    if (!this.buffers.has('leafHit') && study?.drips.some(d => d.kind !== 'drip')) {
-      for (const kind of PATTER) this.register(kind, synthesizeStudy(kind, this.options.sampleRate, this.options.seed));
+    // A landing in dry weather needs only the flutter, never the rain bank.
+    for (const { kind } of study?.drips ?? []) {
+      if (!this.buffers.has(kind)) this.register(kind, synthesizeStudy(kind, this.options.sampleRate, this.options.seed));
     }
     for (const kind of STUDY_LOOPS) {
       const loop = this.beds.get(kind);
@@ -181,7 +182,7 @@ export class WebAudioSink implements AudioSink {
         const buffer = (take && this.buffers.get(take)) || this.buffers.get(event.kind);
         if (!buffer) continue;
         const tuning = 'material' in event
-          ? event.kind === 'drip' ? undefined : this.options.sounds?.rain
+          ? impactTuning(event.kind, this.options.sounds)
           : this.options.sounds?.[event.kind];
         const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner();
         source.buffer = buffer;

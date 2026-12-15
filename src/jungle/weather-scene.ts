@@ -1,4 +1,5 @@
-/** World-anchored rainfall, leaf interception, and expanding water contacts. */
+/** World-anchored rainfall, leaf interception and shared water contacts. */
+import type { AnimalContact } from './animal-contacts';
 import { clamp, hash, lerp, type Vec2 } from '../iso/math';
 import { color, visible } from '../iso/render';
 import { TILE } from './geometry';
@@ -37,21 +38,24 @@ function current(view: ForestView, contact: Vec2): Vec2 {
 }
 
 /** Heavy releases leave wider, longer ripples. Test every arc against the wet field. */
-function ring(view: ForestView, hit: WeatherImpact, age: number, detail: number) {
+function ring(view: ForestView, hit: WeatherImpact | AnimalContact, age: number, detail: number) {
   const heavy = hit.kind === 'drip';
-  const t = age / (heavy ? 1.65 : .52);
+  const hoof = hit.kind === 'hoof';
+  const t = age / (hoof ? 1.1 : heavy ? 1.65 : .52);
   if (t >= 1) return;
-  const radius = .012 + (heavy ? .18 : .074) * Math.sqrt(t);
+  const radius = .012 + (hoof ? .128 : heavy ? .18 : .074) * Math.sqrt(t);
   const flow = current(view, hit);
-  const count = Math.ceil(radius * (heavy ? 330 : 150 + 100 * detail));
+  const count = Math.ceil(radius * (heavy || hoof ? 330 : 150 + 100 * detail));
   for (let i = 0; i < count; i++) {
     const angle = 2 * Math.PI * i / count;
     const x = hit.x + flow.x * age + radius * Math.cos(angle);
     const y = hit.y + flow.y * age + radius * Math.sin(angle);
     const tile = view.world.tileAt(x, y);
-    if (!tile || tile.fieldAt(x, y, 0) > -.005) continue;
+    if (!tile || tile.fieldAt(x, y, 0) > (hoof ? -.001 : -.005)) continue;
     const p = view.screen(x, y);
-    const alpha = (1 - t) * (heavy ? .69 : .39) * (.88 + .33 * Math.sin(4 * angle + age));
+    const alpha = (1 - t) * (heavy || hoof ? .69 : .39) * (.88 + .33 * Math.sin(4 * angle + age));
+    // A trough breaks the bank color just inside the bright crest.
+    if (hoof) mark(view, hit.id + '/trough/' + i, p.x, p.y + view.scale, 2.1, 1.2, '#174a4a', alpha * .78, 1.39);
     mark(view, hit.id + '/ring/' + i, p.x, p.y, heavy ? 2.6 : 1.7, 1.1, '#d3ffe7', alpha, 1.4);
   }
 }
@@ -107,10 +111,10 @@ function rain(view: ForestView, hit: WeatherImpact, target: Vec2, age: number) {
 }
 
 /** The initial contact and airborne flecks share a single time origin. */
-function splash(view: ForestView, hit: WeatherImpact, target: Vec2, age: number) {
+function splash(view: ForestView, hit: WeatherImpact | AnimalContact, target: Vec2, age: number) {
   const t = age / .21;
   if (t >= 1) return;
-  const height = hit.kind === 'drip' ? 13 : 6;
+  const height = hit.kind === 'drip' ? 13 : hit.kind === 'hoof' ? 9 : 6;
   const layer = hit.material === 'leaf' ? 3.4 : 1.45;
   for (const side of [-1, 1]) {
     const x = target.x + side * t * 10 * view.scale;
@@ -118,6 +122,16 @@ function splash(view: ForestView, hit: WeatherImpact, target: Vec2, age: number)
     mark(view, hit.id + '/splash/' + side, x, y, 2, 1.8,
       hit.material === 'soil' ? '#b3af79' : '#e0ffef', .83 * (1 - t), layer);
   }
+}
+
+/** Draw at the planted position even as the animal moves away. No detail thinning. */
+export function drawHoof(view: ForestView, hit: AnimalContact): void {
+  const age = view.time - hit.time;
+  if (hit.material !== 'water' || age < 0 || age >= 1.1) return;
+  const tile = view.world.tileAt(hit.x, hit.y);
+  if (!tile || tile.fieldAt(hit.x, hit.y, 0) >= 0) return;
+  splash(view, hit, view.screen(hit.x, hit.y), age);
+  ring(view, hit, age, 1);
 }
 
 /** Reject offscreen cells before drawing streaks and testing arcs. */

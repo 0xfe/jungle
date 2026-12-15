@@ -1,3 +1,4 @@
+/** Spacecraft motion, crew, rendering and asset coverage. */
 import { SHIP_SPIN_FRAMES, SHIP_BANK_FRAMES, SHIP_LIGHT_FRAMES, shipFlightFrame } from '../src/jungle/space-animation';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -126,7 +127,9 @@ test('visitor rigs keep transparent margins, fit the shared atlas and compose re
   const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
   assert.ok(atlas.width*atlas.height*4<=64*1024*1024);
   const derived=JSON.parse(await readFile('assets/derived.json','utf8'));
-  for(const path of ['scripts/art/space-visitors.ts','src/jungle/agents/spacecraft.ts','assets/source/space-visitors-reference.png'])assert.ok(derived.sources[path]);
+  // A pose edit changes pixels. An agent decision must leave the bake reusable.
+  for(const path of ['scripts/art/space-visitors.ts','src/jungle/space-animation.ts','assets/source/space-visitors-reference.png'])assert.ok(derived.sources[path], path);
+  assert.equal(derived.sources['src/jungle/agents/spacecraft.ts'], undefined);
   const w=new InfiniteWorld(3,'rainforest',undefined,{plants:0,water:0,animals:0,hills:0});w.ensure({minX:-4,minY:-4,maxX:8,maxY:8});
   const a=new SPACE_CLASSES.scout('scene',2,2,8);a.timer=0;w.agents.push(a);
   for(let i=0;i<60*20;i++)a.update(1/60,clear);

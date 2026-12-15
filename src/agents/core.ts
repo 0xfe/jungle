@@ -1,3 +1,4 @@
+/** Generic agent contracts, seeded randomness and versioned binary persistence. */
 import type { LocalStimulus } from './startle';
 import type { Vec2 } from '../iso/math';
 /** Per-agent PRNG: evaluation/loading order cannot change another agent's decisions. */
@@ -17,6 +18,8 @@ export interface AgentEnvironment {
   hasStimuli?:boolean;
   sample(x: number, y: number): EnvironmentSample;
   canMove(x: number, y: number): boolean;
+  /** Optional foot clearance on land or in shallow water. Bodies still use canMove. */
+  canWade?(x: number, y: number): boolean;
   perches?(x: number, y: number, radius: number): readonly (Vec2 & { height: number; root?: Vec2 })[];
   nearby(x: number, y: number, radius: number): readonly Neighbor[];
 }
@@ -51,7 +54,8 @@ export class BinaryWriter {
 }
 export class BinaryReader {
   private view: DataView; offset = 0;
-  constructor(readonly bytes: Uint8Array) { this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); }
+  /** Unframed readers use current layouts. Registries pass the stored schema. */
+  constructor(readonly bytes: Uint8Array, readonly schema = Infinity) { this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); }
   private take(n: number): number { const p = this.offset; if (n < 0 || p + n > this.bytes.length) throw new Error('Truncated agent record'); this.offset += n; return p; }
   u8(): number { return this.view.getUint8(this.take(1)); }
   u32(): number { return this.view.getUint32(this.take(4), true); }
@@ -60,7 +64,8 @@ export class BinaryReader {
   string(): string { const n = this.u32(); return new TextDecoder().decode(this.bytes.subarray(this.take(n), this.offset)); }
 }
 export class AgentRegistry {
-  constructor(readonly schema = 1) {}
+  /** Readers may opt into a contiguous range of backwards-compatible schemas. */
+  constructor(readonly schema = 1, private readonly oldest = schema) {}
   private readers = new Map<number, (reader: BinaryReader) => Agent>();
   register(type: number, read: (reader: BinaryReader) => Agent): this {
     if (type < 0 || type > 255 || !Number.isInteger(type) || this.readers.has(type)) throw new Error(`Invalid/duplicate agent type ${type}`);
@@ -72,7 +77,10 @@ export class AgentRegistry {
     return w.finish();
   }
   decode(bytes: Uint8Array): Agent[] {
-    const r = new BinaryReader(bytes); if (r.u8() !== this.schema) throw new Error('Unsupported agent schema');
+    const schema = bytes[0];
+    if (schema === undefined || schema < this.oldest || schema > this.schema) throw new Error('Unsupported agent schema');
+    const r = new BinaryReader(bytes, schema);
+    r.u8();
     const n = r.u32(); if (n > bytes.length) throw new Error('Invalid agent count');
     const agents: Agent[] = [], ids = new Set<string>();
     for (let i = 0; i < n; i++) {

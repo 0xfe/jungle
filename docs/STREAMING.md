@@ -83,7 +83,9 @@ const restored = InfiniteWorld.restore(saved);
 restored.ensure({ minX: -4, minY: -4, maxX: 8, maxY: 8 });
 ```
 
-Current world schema is **21** and agent schema is **17**; previous checkpoints are rejected. Group IDs, family relationships and individual traits remain in compact animal records. Checkpoints flush active agents first. The binary envelope contains a magic/version, seed, seven generator settings, preset, weather, time/counters, two sketches, and cached chunk coordinates/terrain/agent byte records. No JSON arrays or per-frame images are stored. The world is restored without active objects until `ensure()` selects a region. Camera and caller-owned `FixedClock` are separate; save their fields too if you need an exact displayed frame, rather than just exact simulation continuation.
+The current world schema is **31** and the agent schema is **25**. Readers accept world versions 29–31 and agent versions 24–25. Older animals start with empty [contact histories](CONTACTS.md). Version 29 starts with settled weather. New terrain follows the current generation rules.
+
+Group IDs, family relationships and individual traits remain in compact animal records. Checkpoints flush active agents first. The binary envelope contains a magic/version, seed, the generator settings, preset, weather history, time/counters, two sketches, and cached chunk coordinates/terrain/agent byte records. No JSON arrays or per-frame images are stored. The world is restored without active objects until `ensure()` selects a region. Camera and caller-owned `FixedClock` are separate; save their fields too if you need an exact displayed frame, rather than just exact simulation continuation.
 
 Unknown versions, malformed/truncated bytes, invalid terrain and insufficient restore budgets fail explicitly. Schema version also pins the generator interpretation: change it or provide a migration when procedural rules change. Expired state cannot be recovered from a checkpoint that no longer contains it. There is no automatic disk/IndexedDB persistence or save UI yet; the headless API is ready for a future persistence adapter.
 
@@ -91,20 +93,20 @@ Settings changes create a new world with the same seed and a new immutable norma
 
 Shared compound landscape arrangements and their bounded planning probes are described in [LANDSCAPE-PATCHES.md](LANDSCAPE-PATCHES.md). Narrow stream banks use a steeper water-field slope plus shared feathered mud decals; fish schools require a substantial wet footprint, excluding small ponds.
 
-Recurring colorful regions, canopy population/perch changes, new generated source provenance and black bear type 58 behavior/rig/codecs are documented in [regional variety](REGIONAL-VARIETY.md). Current world/agent schemas are **21/17**.
+Recurring colorful regions, canopy population/perch changes, new generated source provenance and black bear type 58 behavior/rig/codecs are documented in [regional variety](REGIONAL-VARIETY.md).
 
-Current sound, input, bears/zebras, giraffe proportions, elephant sampling, shared landscape accents and schema 18/14 are documented in [wildlife refinements](WILDLIFE-REFINEMENTS.md).
+Earlier sound, input, bears/zebras, giraffe proportions, elephant sampling, shared landscape accents and schema 18/14 are documented in [wildlife refinements](WILDLIFE-REFINEMENTS.md).
 
 Volcanic lifecycle records retain bounded owner-chunk replacement excursions; no cross-chunk migration or durable mortality history is implied. See [volcanoes](VOLCANOES.md).
 
 ## Spacecraft encounters
 
-Three rare spacecraft and their owned alien crews use world/agent schemas **22/18**. See [spacecraft design, retained artwork and validation](SPACECRAFT.md) for landing admission, bounded ownership, timed exploration, exact continuation and preview commands.
+Three rare spacecraft and their owned alien crews first used world/agent schemas **22/18**. See [spacecraft design, retained artwork and validation](SPACECRAFT.md) for landing admission, bounded ownership, timed exploration, exact continuation and preview commands.
 
 ## Zen sanctuaries
 
-See [zen sanctuaries and the hidden artifact editor](ZEN.md) for original tree provenance, baked directional inhabitants, localized music, H/five-tap controls, bounded ownership and validation. Current world/agent schemas are **25/20**.
+See [zen sanctuaries and the hidden artifact editor](ZEN.md) for original tree provenance, baked directional inhabitants, localized music, H/five-tap controls, bounded ownership and validation.
 
-Tigers (75), hippos (76), bison (77), registered monk stair transitions and the retained CC0 tiger recording are documented in [megafauna](MEGAFAUNA.md). Current world/agent schemas are **29/24**.
+Tigers (75), hippos (76), bison (77), registered monk stair transitions and the retained CC0 tiger recording are documented in [megafauna](MEGAFAUNA.md).
 
 Current bear actions, posture/cooldown codecs and wildlife quality requirements are described in [the animal review](ANIMAL-REVIEW.md).

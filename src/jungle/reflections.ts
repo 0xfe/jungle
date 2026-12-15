@@ -4,6 +4,7 @@ import type { Region } from '../iso/render';
 import type { Crown, ForestView } from './forest-light';
 import { TILE } from './geometry';
 import type { InfiniteWorld } from './infinite';
+import type { AnimalContact } from './animal-contacts';
 import { LEAF_TIP, streamBoughs } from './stream-study';
 import { TerrainKind } from './terrain';
 
@@ -110,7 +111,7 @@ function prepare(view: ForestView, crowns: readonly Crown[], study: boolean) {
 
 /** Reflect sky behind leaves, both below pads, floating debris and contact rings.
  * Width and brightness change inside a fixed footprint, keeping the banks clear. */
-export function drawReflections(view: ForestView, crowns: readonly Crown[], study = false): void {
+export function drawReflections(view: ForestView, crowns: readonly Crown[], study = false, disturbances: readonly AnimalContact[] = []): void {
   const { world, scale, screen, time, commands } = view;
   if (!world.settings.water) return;
   // Cloud cover suppresses sun glints and breaks up the dark image of the
@@ -122,7 +123,17 @@ export function drawReflections(view: ForestView, crowns: readonly Crown[], stud
     const full = s.width * scale, height = s.height * scale;
     if (p.x + full / 2 < 0 || p.x - full / 2 > view.width || p.y + height / 2 < 0 || p.y - height / 2 > view.height) continue;
     const wave = .5 + .5 * Math.sin(s.phase + time * (1 + .14 * s.phase));
-    const width = full * (s.region ? .8 + .2 * wave : .4 + .6 * wave);
+    // A hoof breaks nearby glints. Contract inside the tested footprint, so a
+    // disturbance cannot push a reflection out onto dry land.
+    let intact = 1;
+    for (const hit of disturbances) {
+      const distance = Math.hypot(s.x - hit.x, s.y - hit.y);
+      const age = time - hit.time;
+      const crest = .13 * Math.sqrt(age / 1.1);
+      const strength = Math.max(0, 1 - Math.abs(distance - crest) / .1) * (1 - age / 1.1);
+      intact = Math.min(intact, 1 - .86 * strength);
+    }
+    const width = full * intact * (s.region ? .8 + .2 * wave : .4 + .6 * wave);
     const shade = (s.trunk ? .48 : 1) * (84 + 68 * wave) * (1 - .54 * rain);
     commands.push({
       id: s.id, x: p.x - width / 2, y: p.y - height / 2, width, height,

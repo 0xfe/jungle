@@ -1,6 +1,9 @@
+/** Shared wildlife motors plus species behavior for toucans, orangutans and jaguars. */
+import { CONFIG } from '../../config';
+import { AnimalContacts } from '../animal-contacts';
 import { quietAction,type QuietAction } from '../animal-actions';
 import { Repose } from '../../agents/repose';
-import { BIRD_FLIGHT, crossingPerch } from '../flight';
+import { BIRD_FLIGHT, CANOPY_BIRDS, crossingPerch } from '../flight';
 import { StartleResponse, FlightMotion, AgentRandom, BinaryReader, BinaryWriter, SpeedMotor, ease, herdIntent, type Agent, type AgentEnvironment } from '../../agents';
 import { clamp, lerp, type Vec2 } from '../../iso/math';
 import { angleDelta, TAU } from '../animation';
@@ -35,10 +38,12 @@ export abstract class WildlifeAgent implements Agent {
     return true;
   }
   protected wander(env:AgentEnvironment, distance:number, canopy=false): boolean {
-    const crossing=this.kind==='toucan'?crossingPerch(this.x,this.y,env,this.random,(x,y)=>this.within(x,y)):undefined;
+    const eligible = (x: number, y: number) => this.within(x, y) &&
+      (!(this instanceof ToucanAgent) || this.available(env, x, y));
+    const crossing=this.kind==='toucan'?crossingPerch(this.x,this.y,env,this.random,eligible):undefined;
     if(crossing){this.target={x:crossing.x,y:crossing.y};this.targetAltitude=crossing.height;this.tripPace=.85+this.random.next()*.35;this.state='travel';this.timer=30;return true;}
     const social = herdIntent(this,env.nearby(this.x,this.y,5));
-    const perches = canopy ? env.perches?.(this.x,this.y,3)?.filter(p=>this.within(p.x,p.y) && Math.hypot(p.x-this.x,p.y-this.y)>.3) ?? [] : [];
+    const perches = canopy ? env.perches?.(this.x,this.y,3)?.filter(p=>eligible(p.x,p.y) && Math.hypot(p.x-this.x,p.y-this.y)>.3) ?? [] : [];
     if(this.kind==='toucan'&&!perches.length){this.timer=3;return false;}
     if(social && perches.length)perches.sort((a,b)=>Math.hypot(a.x-social.target.x,a.y-social.target.y)-Math.hypot(b.x-social.target.x,b.y-social.target.y));
     for(let i=0;i<18;i++) {
@@ -84,12 +89,7 @@ export abstract class WildlifeAgent implements Agent {
       const wake=this.state==='chase'||this.state==='run'||this.startle.remaining>0;
       if(this.repose.update(dt,this.random,wake)){this.motor.stop();return;}
     }
-    if(this.kind==='toucan'&&this.previous.state==='rest'&&this.state==='travel'){this.state='takeoff';this.gait=0;this.flightOrigin=this.altitude;}
-    if(this.kind==='toucan'&&(this.state==='takeoff'||this.state==='land')){
-      this.motor.stop();this.gait=Math.min(1,this.gait+dt/(this.state==='land'?.7:.5));const u=this.gait*this.gait*(3-2*this.gait);
-      this.altitude=this.state==='land'?lerp(this.flightOrigin,this.targetAltitude,u):this.flightOrigin+3*u;
-      if(this.gait===1){this.state=this.state==='takeoff'?'travel':'rest';this.gait=0;this.timer=this.state==='travel'?30:5+this.random.next()*8;}return;
-    }
+    if (this instanceof ToucanAgent && this.flightStep(dt, env)) return;
     if(this.kind==='jaguar'&&(this.state==='crouch'||this.state==='uncrouch')){
       this.motor.stop();this.gait=Math.min(1,this.gait+dt/.6);
       if(this.gait===1){this.state=this.state==='crouch'?'stalk':this.flightOrigin?'chase':'rest';this.gait=0;this.timer=this.state==='stalk'?8:this.state==='chase'?3:8;}return;
@@ -118,24 +118,16 @@ export abstract class WildlifeAgent implements Agent {
       return;
     }
     const dx=this.target.x-this.x,dy=this.target.y-this.y,d=Math.hypot(dx,dy), desired=Math.atan2(dy,dx),delta=angleDelta(this.heading,desired);
-    const bird=this.kind==='toucan', sprint=this.state==='chase'||this.state==='run';
-    this.heading+=clamp(delta,-dt*(bird?4:2.8),dt*(bird?4:2.8));
-    const cruise=(bird?.55:this.kind==='orangutan'?.095:this.state==='stalk'?.075:sprint?1.22:.16)*this.pace*this.tripPace;
-    const accel=sprint?3.8:bird?1.3:.55;
+    const sprint=this.state==='chase'||this.state==='run';
+    this.heading+=clamp(delta,-dt*2.8,dt*2.8);
+    const cruise=(this.kind==='orangutan'?.095:this.state==='stalk'?.075:sprint?1.22:.16)*this.pace*this.tripPace;
+    const accel=sprint?3.8:.55;
     this.motor.update(Math.min(cruise,d/.22,Math.sqrt(2*accel*d)*.7)*Math.max(0,Math.cos(delta)),dt,accel,sprint?24:6);
     const step=Math.min(d,this.speed*dt),x=this.x+Math.cos(this.heading)*step,y=this.y+Math.sin(this.heading)*step;
-    if(this.within(x,y) && (bird||env.canMove(x,y))&&!(this.kind==='jaguar'&&this.pace>.86&&env.sample(x,y).refuge)) {this.x=x;this.y=y;if(!bird)this.gait+=step/((sprint?.43:this.kind==='orangutan'?.16:.18)*this.size);}
+    if(this.within(x,y) && env.canMove(x,y)&&!(this.kind==='jaguar'&&this.pace>.86&&env.sample(x,y).refuge)) {this.x=x;this.y=y;this.gait+=step/((sprint?.43:this.kind==='orangutan'?.16:.18)*this.size);}
     else {this.motor.stop(); this.state='rest';this.timer=1;}
-    const previousFlightGait=this.gait;
-    if(bird){
-      this.gait=this.flight.advance(this.gait,dt,this.targetAltitude-this.altitude,this.pace*this.tripPace,this.random,BIRD_FLIGHT.toucan!);
-      this.altitude=ease(this.altitude,this.targetAltitude+this.flight.lift*Math.min(1,d/.4),.45,dt);
-    }
     if(d<.015 || this.timer<=0) {
-      if(bird){
-        if(d<.035&&!env.sample(this.target.x,this.target.y).water&&Math.abs(this.altitude-this.targetAltitude)<4&&(Math.floor(previousFlightGait)!==Math.floor(this.gait)||!this.flight.powered)){this.state='land';this.flightOrigin=this.altitude;this.gait=0;this.motor.stop();}else this.timer=3;return;
-      }
-      if(this.state==='chase')this.cooldown=30;this.motor.stop();this.state='rest';this.timer=5+this.random.next()*12; if(bird)this.altitude=this.targetAltitude;}
+      if(this.state==='chase')this.cooldown=30;this.motor.stop();this.state='rest';this.timer=5+this.random.next()*12;}
   }
   write(w:BinaryWriter):void {
     w.string(this.id);w.u32(this.random.state);w.string(this.groupId);w.string(this.leaderId);w.string(this.motherId);w.u8(Number(this.juvenile));w.u8(this.coat);w.u8(states.indexOf(this.state));w.u8(states.indexOf(this.previous.state));
@@ -151,16 +143,162 @@ export abstract class WildlifeAgent implements Agent {
     a.previous={x:r.f64(),y:r.f64(),heading:r.f64(),gait:r.f64(),altitude:r.f64(),state:previousState};return a;
   }
 }
+// The final four poses of the 16-frame land clip fold the wings above planted toes.
+const TOUCHDOWN = 12 / 15;
+
+/** A toucan only commits to a supported, dry and unoccupied crown ledge. */
 export class ToucanAgent extends WildlifeAgent {
-  readonly kind='toucan';readonly type=30;
-  protected decide(env:AgentEnvironment):void {
-    if(this.state==='rest'&&this.timer<=0&&this.cooldown===0&&this.altitude>8&&(env.perches?.(this.x,this.y,.15)??[]).length&&this.random.next()<.45){
-      this.beginActivity(this.random.next()<.6?'preen':'feed',5);this.cooldown=25+this.random.next()*20;return;
-    }
-    const social=herdIntent(this,env.nearby(this.x,this.y,5));
-    if(this.state==='rest' && (this.timer<=0 || (social?.moving && Math.hypot(social.target.x-this.x,social.target.y-this.y)>.7))) this.wander(env,2.4,true);
+  readonly kind = 'toucan';
+  readonly type = 30;
+  readonly contacts = new AnimalContacts();
+
+  /** Damped deflection in logical pixels. A shared contact clock keeps the
+   * planted pose registered to the twig between simulation samples. */
+  perchDip(time: number): number {
+    const hit = this.contacts.events.at(-1);
+    if (!hit || hit.x !== this.x || hit.y !== this.y) return 0;
+    const age = time - hit.time;
+    if (age < 0 || age > .75) return 0;
+    return 5 * this.size * Math.sin(22 * age) * Math.exp(-6.5 * age);
   }
-  static read(r:BinaryReader):ToucanAgent{return WildlifeAgent.restore(r,(...args)=>new ToucanAgent(...args));}
+
+  /** Check other birds against the pre-step snapshot, including crossing trips. */
+  available(env: AgentEnvironment, x: number, y: number, height?: number): boolean {
+    return !env.sample(x, y).water && !env.nearby(x, y, .18).some(n =>
+      n.id !== this.id && n.speed < .04 && (n.kind === this.kind ||
+        (height !== undefined && CANOPY_BIRDS.includes(n.kind) && Math.abs((n.altitude ?? 0) - height) < 10)));
+  }
+
+  /** The search index uses the trunk, which is .17 tiles behind the ledge. */
+  private supported(env: AgentEnvironment, p: Vec2, height: number): boolean {
+    return height > 8 && !!env.perches?.(p.x, p.y, .21).some(s =>
+      Math.hypot(p.x - s.x, p.y - s.y) < .001 && Math.abs(height - s.height) < .01);
+  }
+
+  /** If a tree unloads or the ledge fills, stay aloft and try another branch.
+   * With no tree in range, circle inside the home territory and retry later. */
+  private goAround(env: AgentEnvironment): void {
+    this.state = 'travel';
+    this.gait = 0;
+    if (this.wander(env, 2.4, true)) return;
+    const turn = this.heading + Math.PI * .65;
+    this.target = {
+      x: clamp(this.x + Math.cos(turn), this.territory[0] + .2, this.territory[2] - .2),
+      y: clamp(this.y + Math.sin(turn), this.territory[1] + .2, this.territory[3] - .2),
+    };
+    // The flight controller adds up to ten pixels of lift on each circuit.
+    this.targetAltitude = clamp(this.altitude - 8, 32, 130);
+  }
+
+  /** End the powered stroke on level wings. Leave the last stretch of travel
+   * for the braking clip instead of hovering over the destination. */
+  private fly(dt: number, env: AgentEnvironment): void {
+    const dx = this.target.x - this.x, dy = this.target.y - this.y;
+    const distance = Math.hypot(dx, dy);
+    const delta = angleDelta(this.heading, Math.atan2(dy, dx));
+    this.heading += clamp(delta, -dt * 4, dt * 4);
+    const pace = this.pace * this.tripPace;
+    this.motor.update(Math.min(.55 * pace, distance / .3) * Math.max(0, Math.cos(delta)), dt, 1.3, 6);
+    // Keep a little room for the final glide while climbing or finishing a stroke.
+    // Even a short hop must approach the foot point from above.
+    const step = Math.min(this.speed * dt, Math.max(0, distance - .045) * Math.min(1, 13 * dt));
+    const x = this.x + Math.cos(this.heading) * step, y = this.y + Math.sin(this.heading) * step;
+    if (!this.within(x, y) || this.timer <= 0) { this.goAround(env); return; }
+    this.x = x;
+    this.y = y;
+    const phase = this.gait;
+    this.gait = this.flight.advance(phase, dt, this.targetAltitude - this.altitude, pace,
+      this.random, BIRD_FLIGHT.toucan!);
+    this.altitude = ease(this.altitude, this.targetAltitude + Math.max(6, this.flight.lift), .45, dt);
+    if (distance > .19) return;
+    if (!this.supported(env, this.target, this.targetAltitude) ||
+        !this.available(env, this.target.x, this.target.y, this.targetAltitude)) { this.goAround(env); return; }
+    // Even a short hop to a much taller crown must clear the top before folding.
+    if (this.altitude < this.targetAltitude + 2 ||
+        (this.flight.powered && Math.floor(phase) === Math.floor(this.gait))) return;
+    this.state = 'land';
+    this.flightOrigin = this.altitude;
+    this.gait = 0;
+  }
+
+  /** Remaining distance falls quadratically up to touchdown. The ratio between
+   * successive samples preserves exact continuation without a second origin. */
+  private land(dt: number, env: AgentEnvironment): void {
+    const previous = this.gait;
+    this.gait = Math.min(1, previous + dt / CONFIG.world.birds.landingSeconds);
+    if (previous < TOUCHDOWN) {
+      const { x, y } = this.target;
+      if (!this.supported(env, this.target, this.targetAltitude) || !this.available(env, x, y, this.targetAltitude)) {
+        this.goAround(env);
+        return;
+      }
+      const u = Math.min(1, this.gait / TOUCHDOWN);
+      const remaining = ((1 - u) / (1 - previous / TOUCHDOWN)) ** 2;
+      this.x = x + (this.x - x) * remaining;
+      this.y = y + (this.y - y) * remaining;
+      this.motor.speed = Math.hypot(this.x - x, this.y - y) * 2 /
+        Math.max(dt, (TOUCHDOWN - this.gait) * CONFIG.world.birds.landingSeconds);
+      this.altitude = lerp(this.flightOrigin, this.targetAltitude, u * u * (3 - 2 * u));
+      if (u === 1) {
+        this.motor.stop();
+        this.altitude = this.targetAltitude;
+        this.contacts.add(this.id, env.time, x, y, 'landing', 'leaf');
+      }
+    }
+    if (this.gait === 1) {
+      this.state = 'rest';
+      this.gait = 0;
+      this.timer = CONFIG.world.birds.perchRestSeconds + 2 + this.random.next() * 8;
+    }
+  }
+
+  /** Keep the shared update for perception and quiet activities. */
+  flightStep(dt: number, env: AgentEnvironment): boolean {
+    if (this.previous.state === 'rest' && this.state === 'travel') {
+      this.state = 'takeoff';
+      this.gait = 0;
+      this.flightOrigin = this.altitude;
+    }
+    if (this.state === 'takeoff') {
+      this.motor.stop();
+      this.gait = Math.min(1, this.gait + dt / .5);
+      this.altitude = this.flightOrigin + 3 * this.gait ** 2 * (3 - 2 * this.gait);
+      if (this.gait === 1) { this.state = 'travel'; this.gait = 0; this.timer = 30; }
+    } else if (this.state === 'travel') this.fly(dt, env);
+    else if (this.state === 'land') this.land(dt, env);
+    else return false;
+    return true;
+  }
+
+  /** Hold the new pose before following the flock or beginning a preen. */
+  protected decide(env: AgentEnvironment): void {
+    if (!['rest', 'preen', 'feed'].includes(this.state)) return;
+    if (this.altitude > 8 && !this.supported(env, this, this.altitude)) { this.goAround(env); return; }
+    if (this.state !== 'rest') return;
+    // The idle gait advances at .22 * pace cycles per second. Hold off flock
+    // departures without suspending support checks while a chunk unloads.
+    if (this.contacts.events.length && this.gait < CONFIG.world.birds.perchRestSeconds * .22 * this.pace) return;
+    if (this.timer <= 0 && this.cooldown === 0 && this.altitude > 8 && this.random.next() < .45) {
+      this.beginActivity(this.random.next() < .6 ? 'preen' : 'feed', 5);
+      this.cooldown = 25 + this.random.next() * 20;
+      return;
+    }
+    const social = herdIntent(this, env.nearby(this.x, this.y, 5));
+    if (this.timer <= 0 || (social?.moving && Math.hypot(social.target.x - this.x, social.target.y - this.y) > .7)) {
+      this.wander(env, 2.4, true);
+    }
+  }
+
+  override write(w: BinaryWriter): void {
+    super.write(w);
+    this.contacts.write(w);
+  }
+
+  static read(r: BinaryReader): ToucanAgent {
+    const a = WildlifeAgent.restore(r, (...args) => new ToucanAgent(...args));
+    if (r.schema >= 25) a.contacts.read(r, a.id);
+    return a;
+  }
 }
 export class OrangutanAgent extends WildlifeAgent {
   readonly kind='orangutan';readonly type=31;

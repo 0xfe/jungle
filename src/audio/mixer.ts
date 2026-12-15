@@ -1,6 +1,7 @@
 /** Bounded, DOM-free sound planning for the spatial mix and the two reference mixes. */
 import { BIRD_KINDS, type BirdKind, type SoundTuning, type SoundKind } from './synthesis';
 import { StudyMix, type StudyFrame, type StudyOptions, type StudyScene } from './study-mix';
+import type { AnimalHit } from './study';
 import { Flock, sings, transmission, type FlockOptions } from './flock';
 import { SpatialMix, type SpatialFrame, type SpatialOptions, type SpatialScene } from './spatial';
 
@@ -22,6 +23,8 @@ export interface AudioSink { apply(frame: SoundFrame): void; dispose(): void }
 export interface SoundEmitter {
   id: string; x: number; y: number; speed: number; phase: number; bird: boolean;
   call?: CallKind; loop?: 'hover' | 'zen'; intensity?: number; rate?: number; cover?: number;
+  /** When the contact layer is active, never infer a second footfall from gait. */
+  contactSteps?: boolean;
 }
 export interface SoundScene {
   x: number; y: number; water: number; rain: number; canopy: number; night: number;
@@ -56,6 +59,8 @@ function caller(id: string): Caller {
 const CHOIR_PALETTES: readonly (readonly BirdKind[])[] = [['bird', 'warble'], ['trill', 'chatter'], ['woodpecker', 'bird']];
 export interface SoundscapeOptions {
   study?: StudyOptions;
+  /** Linear contact gains at full animal volume, independent of weather. */
+  contacts?: Record<AnimalHit, number>;
   flock?: FlockOptions;
   spatial?: SpatialOptions;
   seed?: number;
@@ -86,9 +91,8 @@ export class Soundscape {
     let study: StudyFrame | undefined;
     const environment = scene.study ?? (o.spatial && scene.weather);
     if (environment) {
-      this.study ??= new StudyMix(DEFAULT_AUDIO.ambience, o.study);
+      this.study ??= new StudyMix(DEFAULT_AUDIO.ambience, o.study, o.contacts, o.sounds);
       study = this.study.update(environment, scene, settings, step, active, radius, o.maxEvents ?? 4);
-      if (o.sounds?.rain?.enabled === false) study.drips = study.drips.filter(d => d.kind === 'drip');
       if (o.sounds?.leaves?.enabled === false) study.gust = 0;
     } else this.study = undefined;
     const remainingEvents = (o.maxEvents ?? 4) - (study?.drips.length ?? 0);
@@ -136,7 +140,7 @@ export class Soundscape {
       if (active && (events.length < remainingEvents || study && a.bird) && wildlife > 0) {
         if ((a.bird || a.call !== undefined) && c.remaining <= 0) {
           emit(c, a.call ?? BIRD_KINDS[Math.floor(random(c) * 4)]!, gain * .55, pan, a.rate);
-        } else if (!a.bird && a.speed > .03 && old && phase !== old.phase && this.eventClock <= 0) {
+        } else if (!a.bird && !(study && a.contactSteps) && a.speed > .03 && old && phase !== old.phase && this.eventClock <= 0) {
           if (o.sounds?.step?.enabled !== false) {
             events.push({ kind: 'step', gain: gain * wildlife * .5, pan, rate: .92 + random(c) * .16 });
           }

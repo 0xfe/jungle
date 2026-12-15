@@ -2,7 +2,7 @@
 
 Design proposal based on `92a8b65`. The first milestone is one stream bend where you want to spend ten minutes with the camera still.
 
-See [the playable M1 study](STREAM-STUDY.md) for the comparison, measurements and decisions for later milestones. Review [canopy and water depth](DEPTH.md) and the [M4 shower](WEATHER.md) for comparisons and tests. Track the work in [issue #1](https://github.com/0xfe/jungle/issues/1).
+See [the playable M1 study](STREAM-STUDY.md) for the comparison, measurements and decisions for later milestones. Review [canopy and water depth](DEPTH.md), the [M4 shower](WEATHER.md) and [M5 wildlife encounters](CONTACTS.md) for comparisons and tests. Track the work in [issue #1](https://github.com/0xfe/jungle/issues/1).
 
 Keep the isometric pixel art, the saturated flashes of color and the pleasure of wandering forever. Aim for realism in **how the forest behaves**. You should be able to hear water before seeing it, follow a passing gust by watching the light, and notice when the birds go quiet.
 

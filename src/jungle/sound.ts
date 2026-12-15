@@ -3,12 +3,13 @@ import { VolcanicWildlifeAgent } from './agents/volcanic-wildlife';
 import { LEAF_TIP, sampleStream, streamBoughs } from './stream-study';
 import { sampleWeather, windResponse } from './weather';
 import { weatherImpacts } from './impacts';
+import type { AnimalContact } from './animal-contacts';
 import { CONFIG } from '../config';
 import type { WaterSource } from '../audio/spatial';
 import type { Impact } from '../audio/study-mix';
 import { clamp, hash, type Vec2 } from '../iso/math';
 import type { BirdKind, SoundScene, SoundEmitter } from '../audio';
-import { SpacecraftAgent, DeerAgent, WildlifeAgent, PlantAgent, LandscapePatchAgent } from './agents';
+import { SpacecraftAgent, DeerAgent, ToucanAgent, WildlifeAgent, PlantAgent, LandscapePatchAgent } from './agents';
 import { InfiniteWorld } from './infinite';
 import { TerrainKind } from './terrain';
 const calls:Readonly<Record<string,BirdKind|'elephant'|'tiger'>>={tiger:'tiger',elephant:'elephant',toucan:'bird',macaw:'chatter',parakeet:'trill',kingfisher:'bird',seagull:'gull'};
@@ -17,6 +18,7 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
  let water=0,trees=0,total=0;const emitters:SoundEmitter[]=[];
  const crowns: CanopySource[] = [];
  const reeds: Vec2[] = [];
+ const contacts: AnimalContact[] = [];
  const tree = (p: CanopySource) => {
    if (Math.hypot(p.x - x, p.y - y) > CONFIG.audio.radius) return;
    trees++;
@@ -46,11 +48,18 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
   if(Math.hypot(a.x-x,a.y-y)>CONFIG.audio.radius)continue;
   if(a instanceof PlantAgent){if(a.kind==='tree')tree(a);continue;}
   if(!(a instanceof DeerAgent||a instanceof WildlifeAgent))continue;
+  if (spatial && (a instanceof DeerAgent || a instanceof ToucanAgent)) {
+    for (const hit of a.contacts.events) {
+      if (world.time >= hit.time && world.time - hit.time <= .25) contacts.push(hit);
+    }
+  }
   if(a.kind==='tiger'&&a.state!=='roar')continue;
   if(a.kind==='hippo'&&world.tileAt(a.x,a.y)?.materialAt(a.x,a.y)!>=TerrainKind.Shallow)continue;
   const bird=['toucan','macaw','parakeet','kingfisher','seagull'].includes(a.kind);
   if(!bird&&['whale','fish','monkey','crab','boa','smallSnake','squirrel','toad','beaver','crocodile'].includes(a.kind))continue;
-  emitters.push({id:a.id,x:a.x,y:a.y,speed:a.speed,phase:a.gait,bird,call:calls[a.kind]});
+  // Retain the ordinary emitter for comparisons and flock membership.
+  emitters.push({ id: a.id, x: a.x, y: a.y, speed: a.speed, phase: a.gait, bird,
+    call: calls[a.kind], contactSteps: spatial && a instanceof DeerAgent });
  }
  const weather = sampleWeather(world, x, y, world.time);
  const scene: SoundScene = {
@@ -65,7 +74,7 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
    const rustle = canopyRustle(world, scene, crowns, reeds);
    const local = {
      gust: rustle.gust * (1 - .12 * weather.wetness), gustPan: rustle.gustPan, time: world.time,
-     impacts: audibleImpacts(world, scene, study),
+     impacts: audibleImpacts(world, scene, study, contacts, crowns),
    };
    if (scene.study) Object.assign(scene.study, local);
    else scene.weather = { ...local, water: 0, waterPan: 0 };
@@ -99,10 +108,28 @@ function canopyRustle(world: InfiniteWorld, listener: Vec2, trees: readonly Cano
   return { gust: Math.sqrt(energy / Math.max(1, total)), gustPan: pan / (energy + .005) };
 }
 
-/** The continuous rain bed represents most contacts. Pick sparse, repeatable
- * nearby accents in world space. Heavy releases get first claim on the budget. */
-function audibleImpacts(world: InfiniteWorld, listener: Vec2, study: boolean): Impact[] {
-  const drops: Impact[] = [], taps: Impact[] = [];
+/** Keep dry hooves local and sparse. Choose the same subset for overlapping
+ * observations of a step, without touching the animal's random stream. */
+function animalRange(hit: AnimalContact, seed: number): number {
+  const { contacts, radius, sounds } = CONFIG.audio;
+  if (hit.kind === 'landing') return radius * contacts.flutterRange;
+  if (hit.material === 'water') return radius * contacts.splashRange;
+  const chance = contacts.dryChance / sounds.step.intervalScale;
+  const draw = hash(Math.floor(hit.x * 256), Math.floor(hit.y * 256), seed + Math.floor(hit.time * 60));
+  return draw < chance ? radius * contacts.hoofRange : 0;
+}
+
+/** Reserve the first voices for nearby landings and splashes, followed by
+ * heavy leaf drops. The continuous rain bed covers most small contacts. */
+function audibleImpacts(world: InfiniteWorld, listener: Vec2, study: boolean,
+  contacts: readonly AnimalContact[], trees: readonly Vec2[]): Impact[] {
+  const accents: Impact[] = [], drops: Impact[] = [], steps: Impact[] = [], taps: Impact[] = [];
+  for (const hit of contacts) {
+    const range = animalRange(hit, world.seed);
+    if (Math.hypot(hit.x - listener.x, hit.y - listener.y) >= range) continue;
+    const group = hit.material === 'soil' ? steps : accents;
+    group.push({ ...hit, range, cover: foliageCover(listener, hit, trees) });
+  }
   for (const { x, y, time, id, kind, material } of weatherImpacts(world, world.time, study)) {
     const age = world.time - time;
     if (age < 0 || age > .25) continue;
@@ -114,7 +141,7 @@ function audibleImpacts(world: InfiniteWorld, listener: Vec2, study: boolean): I
       taps.push({ x, y, time, id, kind, material });
     }
   }
-  return drops.concat(taps);
+  return accents.concat(drops, steps, taps);
 }
 
 /** Approximate intervening foliage along the open sightline. Ignore the source's own tree. */

@@ -22,7 +22,7 @@ interface Candidate {
 }
 
 /** A dense intervening crown takes the edge off a nearby sound. */
-export function transmission(emitter: SoundEmitter): number {
+export function transmission(emitter: Pick<SoundEmitter, 'cover'>): number {
   return 1 - .6 * Math.min(1, Math.max(0, emitter.cover ?? 0));
 }
 

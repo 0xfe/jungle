@@ -1,13 +1,19 @@
+/** Deer family behavior, locomotion and reversible visits to shallow banks. */
 import { nearestThreat } from '../encounters';
+import { CONFIG } from '../../config';
+import { AnimalContacts } from '../animal-contacts';
+import { bankClear, bankTarget, deerFootfalls, type BankTrip } from '../deer-bank';
 import { Repose } from '../../agents/repose';
 import { StartleResponse, AgentRandom, BinaryReader, BinaryWriter, SpeedMotor, ease, herdIntent, type Agent, type AgentEnvironment } from '../../agents';
 import { clamp, type Vec2 } from '../../iso/math';
-import { angleDelta, DEER_STRIDE, DEER_RUN_STRIDE, DEER_TURN_RATE, HEAD_SECONDS, TAU } from '../animation';
+import { angleDelta, DEER_DIRECTIONS, DEER_STRIDE, DEER_RUN_STRIDE, DEER_TURN_RATE, HEAD_SECONDS, TAU, directionIndex } from '../animation';
 export type DeerState = 'graze' | 'raise' | 'look' | 'turn' | 'walk' | 'run' | 'lower' | 'groom' | 'play';
 export interface DeerSample extends Vec2 { state: DeerState; heading: number; gait: number; actionTime: number }
 const states: DeerState[] = ['graze', 'raise', 'look', 'turn', 'walk', 'run', 'lower','groom','play'];
 export class DeerAgent implements Agent, DeerSample {
   readonly kind = 'deer'; readonly type = 20;
+  readonly contacts = new AnimalContacts();
+  bank?: BankTrip;
   groupId = ''; leaderId = ''; motherId = ''; juvenile = false; size = 1; coat = 0;
   startle=new StartleResponse();
   repose=new Repose();
@@ -30,6 +36,44 @@ export class DeerAgent implements Agent, DeerSample {
   set speed(v: number) { this.motor.speed = v; }
   sample(): DeerSample { return { x: this.x, y: this.y, state: this.state, heading: this.heading, gait: this.gait, actionTime: this.actionTime }; }
   private enter(state: DeerState, seconds: number): void { this.state = state; this.timer = seconds; this.actionTime = 0; }
+  /** Let the family leader investigate first. Fawns keep following their
+   * mother on dry ground. A failed probe leaves the current plan untouched. */
+  approachBank(env: AgentEnvironment, heading = this.heading): boolean {
+    if (!env.canWade || this.bank || this.juvenile || this.fear > .1 || this.repose.active ||
+        this.startle.remaining > 0 || (this.leaderId && this.id !== this.leaderId)) return false;
+    if (this.groupId && env.nearby(this.x, this.y, 5).some(n => n.groupId === this.groupId && n.juvenile &&
+      Math.hypot(n.x - this.x, n.y - this.y) > .85)) return false;
+    for (let i = 0; i < DEER_DIRECTIONS; i++) {
+      const offset = i % 2 === 0 ? i / 2 : -(i + 1) / 2;
+      const angle = (directionIndex(heading) + offset) * TAU / DEER_DIRECTIONS;
+      const route = bankTarget(this, env, angle);
+      if (!route) continue;
+      const { target, foot } = route;
+      const retreat = Math.min(1.5 * DEER_STRIDE * this.size, Math.hypot(target.x - this.x, target.y - this.y));
+      this.bank = { phase: 'approach', foot, exit: { x: target.x - retreat * Math.cos(angle), y: target.y - retreat * Math.sin(angle) } };
+      this.target = target;
+      this.tripPace = .85 + .25 * this.random.next();
+      this.locomotion = 'walk';
+      this.motor.stop();
+      this.enter('turn', 4);
+      return true;
+    }
+    return false;
+  }
+
+  /** Ease the weight onto the planted hoof, then lift it by reversing the
+   * same gait. Keep the walk clip across all three phases of the visit. */
+  private settleBank(): void {
+    this.motor.stop();
+    if (this.bank?.phase === 'approach') {
+      this.bank.phase = 'hold';
+      this.timer = .3 + this.random.next() * .45;
+    } else {
+      this.bank = undefined;
+      this.enter('look', 2 + this.random.next() * 4);
+    }
+  }
+
   update(dt: number, environment: AgentEnvironment): void {
     this.startle.update(dt);
     const p = this.previous;
@@ -37,6 +81,7 @@ export class DeerAgent implements Agent, DeerSample {
     this.timer -= dt; this.actionTime += dt;
     this.fear = Math.max(0, this.fear - dt * .15); this.senseTimer -= dt;
     if (this.senseTimer <= 0) { this.senseTimer = .2 + this.curiosity * .12; this.perceive(environment); }
+    if (this.fear > .2 || this.startle.remaining > 0) this.bank = undefined;
     if(this.repose.update(dt,this.random,this.fear>.2||this.startle.remaining>0)){this.motor.stop();return;}
     const local = environment.sample(this.x, this.y);
     const weather = local.wind > 1.2 ? 1.15 : local.light < .4 ? .9 : 1;
@@ -53,23 +98,40 @@ export class DeerAgent implements Agent, DeerSample {
       return;
     }
     if (this.state === 'walk' || this.state === 'run') {
+      if (this.bank?.phase === 'hold') {
+        if (this.timer > 0) return;
+        this.bank.phase = 'back';
+        this.target = this.bank.exit;
+        this.timer = 5;
+      }
+      const backing = this.bank?.phase === 'back';
       const dx = this.target.x - this.x, dy = this.target.y - this.y, distance = Math.hypot(dx, dy);
       const desired = Math.atan2(dy, dx);
-      if (distance > .002) {
+      if (distance > .002 && !this.bank) {
         const delta = angleDelta(this.heading, desired);
         this.heading += clamp(delta, -DEER_TURN_RATE * dt, DEER_TURN_RATE * dt);
       }
       const running = this.state === 'run';
       // ~2.3 full running strides/second at nominal speed, vs the old slow-motion 0.94.
-      const cruise = (running ? 1.05 : .14) * this.pace * this.tripPace * weather * (this.juvenile ? .93 : 1) * Math.max(.2, Math.cos(angleDelta(this.heading, desired)));
+      const alignment = backing ? 1 : Math.max(.2, Math.cos(angleDelta(this.heading, desired)));
+      const cruise = (running ? 1.05 : backing ? .11 : .14) * this.pace * this.tripPace * weather *
+        (this.juvenile ? .93 : 1) * alignment;
       const acceleration = (running ? 3.5 : .6) * weather;
       const wanted = Math.min(cruise, Math.sqrt(2 * acceleration * distance) * .75, distance / (running ? .18 : .24));
       this.motor.update(wanted, dt, acceleration, running ? 22 : 4.5, running ? .13 : .2);
-      const step = Math.min(distance, this.speed * dt);
+      const step = Math.min(distance, this.speed * dt) * (backing ? -1 : 1);
       const x = this.x + Math.cos(this.heading) * step, y = this.y + Math.sin(this.heading) * step;
-      if (environment.canMove(x, y)) { this.x = x; this.y = y; this.gait += step / ((running ? DEER_RUN_STRIDE : DEER_STRIDE) * this.size); }
-      else { this.motor.stop(); this.timer = 0; }
-      if (distance <= .002 || step >= distance) { this.motor.stop(); this.timer = 0; }
+      const clear = this.bank ? bankClear(environment, x, y, this.heading, this.size) : environment.canMove(x, y);
+      const next = this.gait + step / ((running ? DEER_RUN_STRIDE : DEER_STRIDE) * this.size);
+      if (clear && deerFootfalls(this, environment, dt, x, y, next)) {
+        this.x = x; this.y = y; this.gait = next;
+      } else {
+        this.bank = undefined;
+        this.motor.stop();
+        this.timer = 0;
+      }
+      if (distance <= .002 || Math.abs(step) >= distance) { this.motor.stop(); this.timer = 0; }
+      if (this.bank && this.timer <= 0) { this.settleBank(); return; }
     }
     if (this.timer > 0) return;
     if (this.state === 'graze') {
@@ -86,6 +148,8 @@ export class DeerAgent implements Agent, DeerSample {
       if(this.fear<.1&&this.repose.cooldown===0&&this.random.next()<.35){this.repose.begin(this.random);this.timer=2;return;}
       const running = this.fear > .2 || this.random.next() < (local.light < .4 ? .025 : .06) + this.alertness * .15;
       const social = herdIntent(this, environment.nearby(this.x, this.y, 5));
+      if (!social && !running && local.bank && environment.canWade && this.random.next() < CONFIG.world.deer.bankChance &&
+          this.approachBank(environment)) return;
       let target: Vec2 | undefined,targetScore=-Infinity;
       for (let attempt = 0; attempt < 24; attempt++) {
         const angle = this.random.next() * TAU, length = running ? 1.6 + this.random.next() * 2 : .4 + this.random.next() * 1.2;
@@ -108,6 +172,7 @@ export class DeerAgent implements Agent, DeerSample {
   private perceive(env: AgentEnvironment): void {
     const neighbors = env.nearby(this.x, this.y, 5);
     if(this.startle.sense(this,neighbors)){
+      this.bank = undefined;
       this.alertness=1;this.fear=Math.max(this.fear,.4);
       for(const length of [1.5,.8,.4])for(const offset of [0,.45,-.45,.9,-.9]){
         const angle=this.startle.heading+offset,x=this.x+Math.cos(angle)*length,y=this.y+Math.sin(angle)*length;
@@ -121,6 +186,11 @@ export class DeerAgent implements Agent, DeerSample {
     const danger = predator && Math.hypot(predator.x-this.x,predator.y-this.y) < 2.5;
     const social = herdIntent(this, neighbors);
     if (danger || (social && social.urgency > .5)) {
+      if (this.bank) {
+        this.motor.stop();
+        this.enter('look', .5);
+      }
+      this.bank = undefined;
       this.fear = 1; this.alertness = 1;
       const dx = danger ? this.x - predator.x : social!.target.x-this.x, dy = danger ? this.y-predator.y : social!.target.y-this.y;
       const base = Math.atan2(dy, dx);
@@ -133,7 +203,7 @@ export class DeerAgent implements Agent, DeerSample {
           return; }
       }
     }
-    if (this.repose.active || !social || this.fear > .2) return;
+    if (this.bank || this.repose.active || !social || this.fear > .2) return;
     const distance = Math.hypot(social.target.x-this.x,social.target.y-this.y);
     if (distance > (this.juvenile ? .35 : .65) && this.clearPath(social.target.x,social.target.y,env)) {
       this.target = {x: clamp(social.target.x,this.territory[0]+.15,this.territory[2]-.15), y: clamp(social.target.y,this.territory[1]+.15,this.territory[3]-.15)};
@@ -156,6 +226,12 @@ export class DeerAgent implements Agent, DeerSample {
       this.pace, this.tripPace, this.speed, this.motor.acceleration, this.alertness, this.curiosity, this.turnSpeed, ...this.territory,
       this.previous.x, this.previous.y, this.previous.heading, this.previous.gait, this.previous.actionTime]) w.f64(n);
     w.u8(states.indexOf(this.previous.state));this.startle.write(w);this.repose.write(w);
+    w.u8(!this.bank ? 0 : this.bank.phase === 'approach' ? 1 : this.bank.phase === 'hold' ? 2 : 3);
+    if (this.bank) {
+      w.f64(this.bank.exit.x); w.f64(this.bank.exit.y);
+      w.f64(this.bank.foot.x); w.f64(this.bank.foot.y);
+    }
+    this.contacts.write(w);
   }
   static read(r: BinaryReader): DeerAgent {
     const id = r.string(), group = r.string(), leader = r.string(), mother = r.string(), juvenile = r.u8(), coat = r.u8(), size = r.f64(), sense = r.f64(), fear = r.f64();
@@ -169,6 +245,15 @@ export class DeerAgent implements Agent, DeerSample {
     a.territory = [r.f64(), r.f64(), r.f64(), r.f64()];
     a.previous = { x: r.f64(), y: r.f64(), heading: r.f64(), gait: r.f64(), actionTime: r.f64(), state: states[r.u8()]! };
     a.startle.read(r);a.repose.read(r);
+    if (r.schema >= 25) {
+      const phase = r.u8();
+      if (phase > 3) throw new Error('Invalid bank visit');
+      if (phase) a.bank = {
+        phase: phase === 1 ? 'approach' : phase === 2 ? 'hold' : 'back',
+        exit: { x: r.f64(), y: r.f64() }, foot: { x: r.f64(), y: r.f64() },
+      };
+      a.contacts.read(r, a.id);
+    }
     if (!a.previous.state) throw new Error('Invalid previous deer state'); return a;
   }
 }

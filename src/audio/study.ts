@@ -1,9 +1,12 @@
-/** Deterministic mono sounds for the stream and weather. The sink supplies stereo position. */
+/** Deterministic mono sounds for water, weather and wildlife. The sink supplies stereo position. */
 import type { SoundBuffer } from './synthesis';
 
 /** The heavy stream drip can use a recording. Small impacts share three short PCM buffers. */
 export const PATTER = ['leafHit', 'soilHit', 'rainHit'] as const;
-export type ImpactKind = 'drip' | typeof PATTER[number];
+/** Each contact gets a single buffer, including the whole wing fold or splash tail. */
+export const ANIMAL_HITS = ['hoof', 'splash', 'flutter'] as const;
+export type AnimalHit = typeof ANIMAL_HITS[number];
+export type ImpactKind = 'drip' | typeof PATTER[number] | AnimalHit;
 export type StudyKind = 'stream' | 'gust' | ImpactKind;
 
 /** Local noise source. Building or skipping a buffer never advances the world clock or RNG. */
@@ -45,6 +48,49 @@ function patter(kind: typeof PATTER[number], rate: number, noise: () => number):
       : .27 * edge + .17 * Math.sin(2 * Math.PI * t * (1520 + 8900 * t));
     samples[i] = attack * tap * Math.exp(-t * (kind === 'leafHit' ? 98 : 156));
   }
+  return samples;
+}
+
+/** A shallow hoof displaces a small pocket of water. Scatter the bubbles at
+ * different offsets so their rising pitches blend into the wash. */
+function splashTail(samples: Float32Array, rate: number, noise: () => number): void {
+  for (let i = 0; i < 10; i++) {
+    const start = Math.round(rate * (.012 + .115 * noise() ** 2));
+    const pitch = 420 + 1550 * noise() ** 2;
+    for (let j = start; j < samples.length - 1; j++) {
+      const t = (j - start) / rate;
+      samples[j]! += .071 * Math.sin(2 * Math.PI * pitch * t * (1 + 2 * t))
+        * Math.min(1, t / .002) * Math.exp(-t * 94);
+    }
+  }
+}
+
+/** The toe or twig takes the initial weight. Air, water and soil have
+ * different noise bands and decay times over that first dull knock. */
+function animalHit(kind: AnimalHit, rate: number, noise: () => number): Float32Array {
+  const wing = kind === 'flutter', wet = kind === 'splash';
+  const samples = new Float32Array(Math.round(rate * (wing ? .22 : wet ? .2 : .12)));
+  let bass = 0, body = 0, edge = 0;
+  for (let i = 1; i < samples.length - 1; i++) {
+    const t = i / rate, input = noise();
+    bass += (input - bass) * .042;
+    body += (input - body) * .17;
+    edge += (input - edge) * .58;
+    const knock = (bass + .13 * Math.sin(2 * Math.PI * t * (wing ? 310 : 138))) * Math.exp(-t * 66);
+    let texture: number;
+    if (wing) {
+      // A broad stroke and a softer rustle as the flight feathers close.
+      const fold = Math.exp(-(((t - .039) / .024) ** 2)) + .64 * Math.exp(-(((t - .132) / .035) ** 2));
+      texture = (.67 * body + .09 * (edge - body)) * fold;
+    } else if (wet) {
+      texture = .44 * body * Math.exp(-t * 16) + .095 * (edge - body) * Math.exp(-t * 27);
+    } else {
+      texture = (.21 * body + .041 * edge) * Math.exp(-t * 48);
+    }
+    samples[i] = Math.min(1, t / .005, (samples.length - i) / (.01 * rate))
+      * ((wing ? .35 : wet ? .68 : 1) * knock + texture);
+  }
+  if (wet) splashTail(samples, rate, noise);
   return samples;
 }
 
@@ -98,6 +144,8 @@ export function synthesizeStudy(kind: StudyKind, sampleRate = 24000, seed = 123)
   const noise = noiseSource(seed + (kind === 'stream' ? 1103 : kind === 'gust' ? 4201 : 7669));
   const loop = kind === 'stream' || kind === 'gust';
   const samples = loop ? bed(kind === 'stream', sampleRate, noise)
-    : kind === 'drip' ? drip(sampleRate, noise) : patter(kind, sampleRate, noise);
+    : kind === 'drip' ? drip(sampleRate, noise)
+    : kind === 'hoof' || kind === 'splash' || kind === 'flutter' ? animalHit(kind, sampleRate, noise)
+    : patter(kind, sampleRate, noise);
   return { sampleRate, channels: [samples], loop };
 }

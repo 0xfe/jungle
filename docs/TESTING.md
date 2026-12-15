@@ -9,12 +9,14 @@ npm run test:focus -- tests/stream-sound.test.ts
 npm run test:focus -- audio
 npm run test:focus -- depth
 npm run test:focus -- weather
+npm run test:focus -- contacts
 npm run test:fast
 npm run test:watch -- audio
 npm run test:watch -- tests/core.test.ts tests/agents.test.ts
 ```
 
 - **audio** covers synthesis, playback, configuration, recordings, stream sound and `tests/soundscape*.test.ts`.
+- **contacts** covers toucan landings, deer visits, replay, sound and shoreline clipping without an atlas. For the four [wildlife scenes](CONTACTS.md), run `npm run contacts:preview -- --quick` with a prepared atlas.
 - **weather** checks wind, rain, contacts, replay and audio without an atlas. Use `npm run weather:preview -- --quick` for the [fixed shower](WEATHER.md) before rendering a full film.
 - **depth** covers canopy placement, lighting, water, twig occlusion and the Canvas tint path. Run `npm run assets` once for the real atlas. During artwork edits, use `npm run depth:preview -- --quick` for [two fixed views](DEPTH.md).
 - **fast** adds core math and rendering, agents, navigation, platform and terrain settings. The fast and audio groups work without the generated atlas manifest.
@@ -27,6 +29,8 @@ npm run test:focus -- \
   '--test-name-pattern=recorded tiger roar|spacecraft audio|sanctuary music|mobile sound|multi-tile groups' \
   tests/megafauna.test.ts tests/spacecraft.test.ts tests/zen.test.ts tests/patches.test.ts
 ```
+
+The atlas fingerprint excludes movement and agent serialization files. Changing those alone leaves the verified bake intact. When a rig starts sharing a new runtime pose file, include it in `scripts/prepare-assets.ts` so edits invalidate the cache.
 
 On the M1 development Mac, the headless suite took 205 seconds. One exhaustive rig test took 194 seconds, overlapping other files. The focused audio group ran in 0.6 seconds and the fast group in 2.4 seconds before the M2 additions. Timings depend on the machine and concurrent work.
 

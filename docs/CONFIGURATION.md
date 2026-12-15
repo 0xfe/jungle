@@ -11,7 +11,9 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 | `world.opening` | Sparse-start plant/animal fractions and transition radii |
 | `world.rivers` | Pond spacing, channel half-width and downstream speed; water zero disables the network |
 | `world.regions` | Recurring regional wavelength, open-canopy fraction and wet-region water depth |
-| `world.birds` | Canopy crossing chance, search radius and bounded territory margin |
+| `world.birds` | Canopy crossing chance, search radius, territory margin, toucan landing and minimum perch rest in seconds |
+| `world.deer` | Chance of investigating a bank and maximum depth at the forehoof. See [animal contacts](CONTACTS.md). |
+| `audio.contacts` | Wildlife contact gains, ranges as fractions of the listening radius and the audible fraction of dry steps |
 | `world.population` | Candidate probability for each species, plus inland elephant retention |
 | `world.cache` / `maxActiveChunks` | Byte/count/distance budgets and active viewport cap |
 | `rendering` | Renderer preference, pixel-ratio caps and Canvas tint-cache limits |

@@ -1,3 +1,4 @@
+/** Volcano-aware movement, heat exposure and bounded wildlife replacement. */
 import { BinaryReader, BinaryWriter, type Agent, type AgentEnvironment } from '../../agents';
 import type { LocalStimulus } from '../../agents/startle';
 import { hash } from '../../iso/math';
@@ -91,8 +92,13 @@ export class VolcanicWildlifeAgent implements Agent {
     const reckless=adventurous;
     // Ordinary target selection AND every motor step reject lava and the inner ash.
     // An animal already inside the exclusion may move outward, never farther in.
-    const safe:AgentEnvironment={...env,canMove:(x,y)=>env.canMove(x,y)&&(this.altitude>=8||reckless||
-      volcanicClearance(this.volcano,x,y)>=Math.min(.12,clearance-.001))};
+    const outsideAsh = (x: number, y: number) => this.altitude >= 8 || reckless ||
+      volcanicClearance(this.volcano, x, y) >= Math.min(.12, clearance - .001);
+    const safe: AgentEnvironment = {
+      ...env,
+      canMove: (x, y) => env.canMove(x, y) && outsideAsh(x, y),
+      canWade: env.canWade && ((x, y) => env.canWade!(x, y) && outsideAsh(x, y)),
+    };
     if(this.altitude<8&&(danger.distance<.9||clearance<.12)){
       const hesitate=reckless;
       if(!hesitate){

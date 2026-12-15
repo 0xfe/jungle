@@ -148,9 +148,22 @@ export class InfiniteWorld {
         agents.push(a);
       }
     }
-    if(flock && trees.length>1){const group=`flock:${cx}:${cy}`,first=trees[Math.floor(wildlife.next()*trees.length)]!;
+    if(flock && trees.length>1){
+      const group = `flock:${cx}:${cy}`, first = Math.floor(wildlife.next() * trees.length);
+      // Start each bird on a separate real ledge, using the same anchor as flight.
+      // Keep drawing the original seeds even where a perch is unavailable.
+      const perches = trees.slice(first).concat(trees.slice(0, first)).filter(tree =>
+        patchSample(tree.x + .17, tree.y).fields[0] >= 0);
       for(let i=0;i<2+Math.floor(wildlife.next()*2);i++){
-        const a=new ToucanAgent(`${group}:${i}`,first.x+.08+i*.1,first.y-.08,seed());a.territory=bounds.map((v,i)=>v+(i<2?-1:1)*CONFIG.world.birds.territoryMargin) as typeof bounds;a.groupId=group;a.leaderId=`${group}:0`;a.altitude=treePerchHeight(first);a.targetAltitude=a.altitude;a.previous=a.sample();agents.push(a);
+        const tree = perches[i], birdSeed = seed();
+        if (!tree) continue;
+        const a = new ToucanAgent(`${group}:${i}`, tree.x + .17, tree.y, birdSeed);
+        a.territory = bounds.map((v, j) => v + (j < 2 ? -1 : 1) * CONFIG.world.birds.territoryMargin) as typeof bounds;
+        a.groupId = group;
+        a.leaderId = `${group}:0`;
+        a.altitude = a.targetAltitude = treePerchHeight(tree);
+        a.previous = a.sample();
+        agents.push(a);
       }
     }
     if(apes && trees.length>3){const p=spot();if(p){const group=`family:${cx}:${cy}`,count=wildlife.next()<.55?2:1;
@@ -297,6 +310,13 @@ export class InfiniteWorld {
   tileAt(x: number, y: number): TerrainTile | undefined { return this.tileMap.get(chunkKey(Math.floor(x), Math.floor(y))); }
   heightAt(x: number, y: number): number { return this.tileAt(x, y)?.heightAt(x, y) ?? landscape(x, y, this.seed,this.settings).elevation; }
   canMove(x: number, y: number): boolean {
+    return this.clearGround(x, y, false);
+  }
+  /** Allow a foot to touch the shallow band without bypassing any solid obstacle. */
+  canWade(x: number, y: number): boolean {
+    return this.clearGround(x, y, true);
+  }
+  private clearGround(x: number, y: number, shallow: boolean): boolean {
     if(this.pagodas.some(s=>Math.abs(x-(s.x-1.2))<.85&&Math.abs(y-(s.y+.2))<.85))return false;
     if(this.occupiedLandings.some(p=>Math.hypot(p.x-x,p.y-y)<p.radius))return false;
     if(this.volcanoes.some(v=>{
@@ -304,7 +324,8 @@ export class InfiniteWorld {
       // The visible terminal pool sits in front of the mountain, not inside solid rock.
       const pool=lavaPoint(v,.82);return Math.hypot(x-pool.x,y-pool.y)>1;
     }))return false;
-    const tile = this.tileAt(x, y); if (!tile || tile.materialAt(x, y) >= TerrainKind.Shallow) return false;
+    const tile = this.tileAt(x, y);
+    if (!tile || tile.materialAt(x, y) >= (shallow ? TerrainKind.Deep : TerrainKind.Shallow)) return false;
     let blocked = false;
     this.trunks.visit(x - .13, y - .13, x + .13, y + .13, p => { if ((p.x - x) ** 2 + (p.y - y) ** 2 < .13 ** 2) blocked = true; });
     return !blocked;
@@ -331,6 +352,7 @@ export class InfiniteWorld {
       ...{spawnHidden:this.spawnHidden,canLand:(x:number,y:number)=>this.canLand(x,y)},
       perches: (x,y,radius) => {const result: {x:number;y:number;height:number;root:{x:number;y:number}}[]=[];this.trunks.visit(x-radius,y-radius,x+radius,y+radius,p=>{if(Math.hypot(p.x-x,p.y-y)<=radius)result.push({x:p.x+.17,y:p.y,height:treePerchHeight(p),root:{x:p.x,y:p.y}});});return result.sort((a,b)=>a.x-b.x||a.y-b.y);},
       time: this.time, canMove: (x, y) => this.canMove(x, y),
+      canWade: (x, y) => this.canWade(x, y),
       sample: (x, y) => {
         const tile = this.tileAt(x,y), material=tile?.materialAt(x,y), elevation=tile?.heightAt(x,y);
         const refuge=this.pagodas.some(s=>Math.hypot(x-s.x,y-s.y)<6);
@@ -358,7 +380,7 @@ export class InfiniteWorld {
       const record = { terrain: a.terrain.data, agents: jungleAgents.encode(a.agents) };
       this.cache.put(a.x, a.y, record, record.terrain.length + record.agents.length + 256, this.pinned);
     }
-    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(30); w.u32(this.seed);
+    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(31); w.u32(this.seed);
     for(const key of SETTING_KEYS)w.f64(this.settings[key]);
     w.u8(['rainforest', 'flowering', 'wetland'].indexOf(this.habitat)); w.u8(['sun', 'rain', 'dusk'].indexOf(this.weather));
     for (const n of [this.time, this.previousTime, this.generated, this.renderedTotal, this.cache.expired]) w.f64(n);
@@ -371,14 +393,16 @@ export class InfiniteWorld {
     if (bytes.length > budget.maxBytes + 65536) throw new Error('Checkpoint exceeds memory budget');
     const r = new BinaryReader(bytes);
     const magic = r.u32(), version = r.u8();
-    if (magic !== 0x4a4e474c || (version !== 29 && version !== 30)) throw new Error('Unsupported world checkpoint');
+    if (magic !== 0x4a4e474c || version < 29 || version > 31) throw new Error('Unsupported world checkpoint');
     const seed = r.u32(), settings=Object.fromEntries(SETTING_KEYS.map(k=>[k,r.f64()])) as unknown as WorldSettings;
     for(const k of SETTING_KEYS)if(settings[k]!==normalizeSettings(settings)[k])throw new Error('Invalid world settings');
     const habitat = (['rainforest', 'flowering', 'wetland'] as const)[r.u8()], weather = (['sun', 'rain', 'dusk'] as const)[r.u8()];
     if (!habitat || !weather) throw new Error('Invalid world settings');
     const world = new InfiniteWorld(seed, habitat, budget,settings); world.weather = weather;
     world.time = r.f64(); world.previousTime = r.f64(); world.generated = r.f64(); world.renderedTotal = r.f64(); world.cache.expired = r.f64();
-    if (version === 30) world.climate.read(r);
+    // Version 30 introduced climate history. Version 31 updates perch generation
+    // and the nested agent records, leaving cached version 24 agents readable.
+    if (version >= 30) world.climate.read(r);
     const explored = r.blob(), drawn = r.blob();
     if (explored.length !== 4096 || drawn.length !== 4096 || explored.some(n => n > 21) || drawn.some(n => n > 21)) throw new Error('Invalid exploration sketch');
     world.explored.registers.set(explored); world.drawn.registers.set(drawn);

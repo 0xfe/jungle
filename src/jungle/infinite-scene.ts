@@ -1,12 +1,16 @@
 /** Project active terrain, grounded sprites and atmosphere into an ordered frame. */
 import { crownLean, crownScaleY, drawForestLight, footContact, forestCrowns, inShade } from './forest-light';
+import { drawToucanPerches } from './toucan-perch';
+import { ToucanAgent } from './agents/wildlife';
 import { drawForestDetail } from './forest-detail';
 import { drawReflections } from './reflections';
 import { bankPalette, composeStream, SHADED_BARK } from './stream-scene';
 import { sampleWeather } from './weather';
-import { drawWeather } from './weather-scene';
+import { drawHoof, drawWeather } from './weather-scene';
+import type { AnimalContact } from './animal-contacts';
 import { animalOneShot,quietAction } from './animal-actions';
 import { animalForm,animalPrefix } from './animal-appearance';
+import { walkPose } from './deer-bank';
 import { spriteRegion } from '../iso/render';
 import { bearSettleClip, BEAR_COATS, BEAR_ONE_SHOTS } from './bear-motion';
 import { composeZen } from './zen-scene';
@@ -212,7 +216,18 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
   }
   drawForestLight(forest, crowns);
   drawForestDetail(forest, crowns);
-  drawReflections(forest, crowns, study);
+  drawToucanPerches(forest, crowns);
+  const disturbances: AnimalContact[] = [];
+  for (const record of world.agents) {
+    const animal = record instanceof VolcanicWildlifeAgent ? record.animal : record;
+    if (!(animal instanceof DeerAgent)) continue;
+    for (const hit of animal.contacts.events) {
+      if (hit.material !== 'water' || time < hit.time || time - hit.time >= 1.1) continue;
+      disturbances.push(hit);
+      drawHoof(forest, hit);
+    }
+  }
+  drawReflections(forest, crowns, study, disturbances);
   if (study) composeStream(forest);
   drawWeather(forest, study, windDetail);
   composeZen(world,atlas,commands,screen,scale,view.width,view.height,alpha);
@@ -380,7 +395,18 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       if(clip==='groom'||clip==='play')frame=Math.round(clamp(d.actionTime/4,0,1)*(count-1));
       if (clip === 'raise') { phase = clamp(d.actionTime / HEAD_SECONDS, 0, 1); if (d.state === 'lower') phase = 1 - phase; frame = Math.round(phase * (count - 1)); }
       sprite(`${a.id}-shadow`, 'shadow', d.x, d.y, .4*a.size, 0, 1, .35);
-      sprite(a.id, `${animalPrefix('deer',animalForm('deer',a.coat,a.juvenile))}-${clip}-${directionIndex(d.heading)}`, d.x, d.y, 1.05*a.size, frame, 2, 1, coat(a.id,d.x,d.y,a.size,[255,247,237][a.coat]!));
+      const pose = clip === 'walk' ? walkPose(d, a.size) : { x: d.x, y: d.y, frame };
+      // Transfer weight from the dry root to the planned hoof's terrain
+      // height before touchdown. Keep the animal's original painter depth.
+      let lift = 0;
+      if (a.bank && clip === 'walk') {
+        const foot = a.bank.foot;
+        const distance = Math.hypot(foot.x - pose.x, foot.y - pose.y) / a.size;
+        const weight = clamp((.235 - distance) / .095, 0, 1);
+        lift = (world.heightAt(foot.x, foot.y) - world.heightAt(pose.x, pose.y)) * weight;
+      }
+      sprite(a.id, `${animalPrefix('deer',animalForm('deer',a.coat,a.juvenile))}-${clip}-${directionIndex(d.heading)}`,
+        pose.x, pose.y, 1.05*a.size, pose.frame, 2, 1, coat(a.id,d.x,d.y,a.size,[255,247,237][a.coat]!), lift, d.x + d.y);
     } else if (a instanceof EcologicalAgent) {
       if(a.kind==='vulture'&&'homeX' in a&&'homeY' in a)sprite(`${a.id}-remains`,'scavenging-remains',Number(a.homeX)+.16,Number(a.homeY),1,0,1.3);
       const d=sampleWildlife(a,alpha),spec=ECO_SPECS[a.kind];
@@ -458,7 +484,10 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       sprite(`${a.id}-shadow`,'shadow',d.x,d.y,(a.kind==='toucan'?.2:.4)*a.size,0,1,.22);
       const tint = a.kind === 'blackBear' ? BEAR_COATS[a.coat]! : [255,248,240][a.coat]!;
       const lit = coat(a.id, d.x, d.y, a.size, tint, d.altitude <= 0);
-      sprite(a.id,name,d.x,d.y,a.size,Math.min(count-1,Math.floor(phase*((quietAction(d.state)||['takeoff','land','crouch','uncrouch'].includes(d.state))?count-1:count))),2,1,lit,d.altitude);
+      const pose = Math.min(count - 1, Math.floor(phase * ((quietAction(d.state) ||
+        ['takeoff', 'land', 'crouch', 'uncrouch'].includes(d.state)) ? count - 1 : count)));
+      const dip = a instanceof ToucanAgent ? a.perchDip(time) : 0;
+      sprite(a.id, name, d.x, d.y, a.size, pose, 2, 1, lit, d.altitude - dip);
     } else if (a instanceof MoteAgent) {
       const t = lerp(a.previousPhase, a.phase, alpha);
       rect(a.id, point.x + Math.sin(t * .7) * 20 * scale, point.y - (20 + Math.cos(t * .4) * 13) * scale, scale, scale, '#eff4aa', (.4 + .5 * sky.dusk) * (.6 + .4 * Math.sin(t) ** 2), 3);

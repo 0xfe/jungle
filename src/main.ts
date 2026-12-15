@@ -36,6 +36,8 @@ const params = new URLSearchParams(location.search);
 // The study holds the camera while the world continues after Play.
 const showerReview = params.get('study') === 'shower';
 const streamStudy = showerReview || params.get('study') === 'stream';
+// Wildlife links hold an ordinary seeded location. The animals choose their own actions.
+const fixedCamera = streamStudy || params.get('study') === 'wildlife';
 // A/B listening at a fixed camera. The ordinary world uses the complete spatial mix.
 const mix = params.get('mix');
 const spatial = mix !== 'original' && mix !== 'm1';
@@ -64,7 +66,7 @@ const initialZoom = Number.isFinite(requestedZoom) && requestedZoom > 0
   ? clamp(requestedZoom, CONFIG.camera.minZoom, CONFIG.camera.maxZoom)
   : streamStudy ? CONFIG.streamStudy.zoom : CONFIG.camera.zoom;
 let paused = CONFIG.startup.paused || (CONFIG.startup.respectReducedMotion && matchMedia('(prefers-reduced-motion: reduce)').matches);
-let drift = !streamStudy && CONFIG.camera.drift && !paused, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
+let drift = !fixedCamera && CONFIG.camera.drift && !paused, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
 const keys = new Set<string>();
 const pointers = new PointerNavigation();
 const menuTap = new TouchTaps();
@@ -118,7 +120,7 @@ function regrow(habitat = world.habitat): void {
   world = new InfiniteWorld(habitat === world.habitat ? (world.seed + CONFIG.startup.regrowSeedStep) >>> 0 : world.seed, habitat,undefined,settings);
   const start = streamStudy ? world.riverLandmark() : world.landmark(habitat === 'wetland' ? TerrainKind.Shallow : TerrainKind.Forest);
   view.cameraX = start.x; view.cameraY = start.y; cameraVX = cameraVY = 0;
-  if (streamStudy) {
+  if (fixedCamera) {
     studyHome = start;
     drift = false;
   }
@@ -137,11 +139,11 @@ function zoom(delta: number): void { pauseDrift(); view.zoom = clamp(view.zoom +
 /** Return to the opening without resetting simulation time. */
 function recenter(): void {
   pauseDrift();
-  const start = streamStudy ? studyHome : world.origin;
+  const start = fixedCamera ? studyHome : world.origin;
   view.cameraX = start.x; view.cameraY = start.y;
   cameraVX = cameraVY = 0;
   view.zoom = initialZoom;
-  drift = !streamStudy && CONFIG.camera.drift && !paused;
+  drift = !fixedCamera && CONFIG.camera.drift && !paused;
   syncUI();
 }
 let landscapeIndex = 0;
