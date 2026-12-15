@@ -36,6 +36,14 @@ export const CONFIG = {
     gustInterval: 18,
     dripInterval: 12,
   },
+  weather: {
+    /** Seconds to change direct light and open rain after manual selection. */
+    fadeSeconds: 2,
+    /** Seconds for water to drain from the canopy after rain. */
+    drySeconds: 18,
+    /** Candidate contact interval per 2 × 2 tile cell in rain, in seconds. */
+    contactSeconds: .5,
+  },
   camera: {
     /** Automatically drift when not paused or manually navigating. */
     drift: true,
@@ -389,6 +397,8 @@ export function validateConfig(c:typeof CONFIG=CONFIG):void {
   const numbers=(value:unknown,path='CONFIG')=>{if(typeof value==='number')require(Number.isFinite(value)&&value>=0,`${path} must be finite and nonnegative`);else if(value&&typeof value==='object')for(const [key,v] of Object.entries(value))numbers(v,`${path}.${key}`);};
   numbers(c);
   require(c.camera.minZoom>0&&c.camera.minZoom<=c.camera.zoom&&c.camera.zoom<=c.camera.maxZoom,'camera zoom must fit minZoom/maxZoom');
+  require(c.weather.fadeSeconds > 0 && c.weather.drySeconds > c.weather.fadeSeconds && c.weather.contactSeconds >= .5,
+    'weather needs a positive fade, longer drying and at most two contacts per cell per second');
   require(c.streamStudy.zoom>=c.camera.minZoom&&c.streamStudy.zoom<=c.camera.maxZoom,'study zoom must fit the camera range');
   require(c.streamStudy.gustInterval>=10&&c.streamStudy.dripInterval>=5,'stream study intervals must leave time for events to settle');
   require(c.audio.study.quietMinSeconds>0&&c.audio.study.quietMaxSeconds>=c.audio.study.quietMinSeconds,'study pauses must be positive and ordered');

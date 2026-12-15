@@ -1,9 +1,9 @@
-/** Shared offline stereo rendering and phrase measurements for the M1 and M2 previews. */
+/** Offline stereo rendering, phrase measurements and weather onset logs. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BED_KINDS, BIRD_KINDS, decodePcmWav, SOUND_KINDS, synthesize,
   type SoundBuffer, type SoundFrame, type SoundScene } from '../src/audio';
 import { birdTake, loopPhase, streamRate, type FieldBank } from '../src/audio/field';
-import { synthesizeStudy } from '../src/audio/study';
+import { PATTER, synthesizeStudy } from '../src/audio/study';
 import { CONFIG } from '../src/config';
 
 /** Every comparison starts with independent voices, level ramps and counters. */
@@ -26,16 +26,17 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
     }
     if (study || spatial) {
       for (const kind of ['stream', 'gust', 'drip'] as const) {
-        if (!study && kind !== 'stream') continue;
         const take = kind === 'gust' ? undefined : field[kind];
         bank.set(kind, take ?? synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
       }
+      for (const kind of PATTER) bank.set(kind, synthesizeStudy(kind, sampleRate, CONFIG.audio.seed));
     }
   }
 
   /** Interleaved float PCM. Both cuts use the same master, with no peak normalization. */
   const mix = new Float32Array(seconds * sampleRate * 2);
-  const events: { time: number; kind: string; gain: number; pan: number; rate: number; clip: string }[] = [];
+  const events: { time: number; kind: string; gain: number; pan: number; rate: number; clip: string;
+    id?: string; impactTime?: number; material?: string; played: boolean }[] = [];
   const gusts: { time: number; gain: number; pan: number }[] = [];
   const bedLevels = new Map<string, number>();
   let busyUntil: number[] = [];
@@ -62,9 +63,9 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
   const strongerBirds = new PhraseStats();
 
   /** Offline equal-power panning. Continuous loops ramp gains. Omit the browser compressor. */
-  function addSound(kind: string, at: number, gain: number, pan: number, speed = 1, slot = kind): void {
+  function addSound(kind: string, at: number, gain: number, pan: number, speed = 1, slot = kind): boolean {
     const buffer = bank.get(kind);
-    if (!buffer) return;
+    if (!buffer) return false;
     const start = Math.round(at * sampleRate);
     const increment = speed * buffer.sampleRate / sampleRate;
     const length = buffer.channels[0]!.length;
@@ -72,7 +73,7 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
     const end = Math.min(mix.length / 2, start + Math.ceil((buffer.loop ? updateInterval : duration) * sampleRate));
     if (!buffer.loop) {
       busyUntil = busyUntil.filter(t => t > at);
-      if (busyUntil.length >= maxVoices) return;
+      if (busyUntil.length >= maxVoices) return false;
       busyUntil.push(at + duration);
     }
     const left = buffer.channels[0]!, right = buffer.channels[1] ?? left;
@@ -85,7 +86,7 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
     const fade = slot !== kind ? .06 : kind === 'stream' ? .24 : kind === 'gust' ? .08 : kind === 'hover' ? .12 : CONFIG.audio.environmentFade;
     const offset = spatial && buffer.loop ? loopPhase(CONFIG.audio.seed, slot) * length : 0;
     const delta = 1 - Math.exp(-1 / (sampleRate * fade));
-    if (!level && !gain) return;
+    if (!level && !gain) return false;
     for (let i = start; i < end; i++) {
       const j = Math.floor((buffer.loop ? i : i - start) * increment + offset) % length;
       const l = left[j]!, r = right[j]!;
@@ -94,11 +95,12 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
       mix[2 * i + 1]! += level * (mono ? l * s : pan > 0 ? r + l * s : r * c);
     }
     if (buffer.loop) bedLevels.set(slot, level);
+    return end > start;
   }
 
   /** Count scheduled starts before the voice cap, using the same gain cutoff as the baseline. */
   function mixFrame(scene: SoundScene, frame: SoundFrame, time: number): void {
-    for (const impact of scene.study?.impacts ?? []) impacts.set(impact.id, impact);
+    for (const impact of (scene.study ?? scene.weather)?.impacts ?? []) impacts.set(impact.id, impact);
     for (const kind of BED_KINDS) {
       addSound(kind, time, frame.beds[kind] * sounds[kind].gain * frame.master,
         kind === 'hover' ? frame.hoverPan ?? 0 : 0, sounds[kind].speed);
@@ -117,8 +119,8 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
       const { kind, gain, pan, rate } = event;
       const take = kind === 'bird' ? birdTake(event.take) : undefined;
       const clip = take && bank.has(take) ? take : kind;
-      events.push({ time, kind, gain, pan, rate, clip });
-      const tuning = kind === 'drip' ? { gain: 1, speed: 1 } : sounds[kind];
+      const contact = 'material' in event ? { id: event.id, impactTime: event.time, material: event.material } : {};
+      const tuning = 'material' in event ? kind === 'drip' ? { gain: 1, speed: 1 } : sounds.rain : sounds[event.kind];
       const speed = rate * tuning.speed;
       if (BIRD_KINDS.some(bird => bird === kind)) {
         const pcm = bank.get(clip)!;
@@ -126,7 +128,8 @@ export function createPreview(seconds: number, study: boolean, spatial = false, 
         allBirds.add(time, duration);
         if (gain >= .16) strongerBirds.add(time, duration);
       }
-      addSound(clip, time, gain * tuning.gain * frame.master, pan, speed);
+      const played = addSound(clip, time, gain * tuning.gain * frame.master, pan, speed);
+      events.push({ time, kind, gain, pan, rate, clip, ...contact, played });
     }
   }
 

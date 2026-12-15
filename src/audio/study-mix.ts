@@ -1,5 +1,16 @@
-/** Spatial environment and shared bird rests for the opt-in stream soundscape. */
+/** Directional gusts, bounded contact planning and the stream study's bird rests. */
 import type { AudioSettings, SoundScene } from './mixer';
+import type { ImpactKind } from './study';
+
+/** Legacy stream contacts are heavy water drops. Weather supplies the material explicitly. */
+export interface Impact {
+  id: string;
+  x: number;
+  y: number;
+  time: number;
+  kind?: 'rain' | 'drip';
+  material?: 'water' | 'leaf' | 'soil';
+}
 
 /** Physical observations from the simulation. Positions are in the listener's coordinate system. */
 export interface StudyScene {
@@ -8,7 +19,7 @@ export interface StudyScene {
   waterPan: number;
   gust: number;
   gustPan: number;
-  impacts: readonly { id: string; x: number; y: number; time: number }[];
+  impacts: readonly Impact[];
 }
 
 /** Linear gains at the default ambience setting and limits on shared quiet intervals. */
@@ -20,13 +31,24 @@ export interface StudyOptions {
   quietMaxSeconds: number;
 }
 
-/** The study bank is separate so a regular sound frame needs only the original buffers. */
+/** Retain the simulation ID and time for synchronization checks in offline captures. */
+export interface ImpactSound {
+  id: string;
+  time: number;
+  material: NonNullable<Impact['material']>;
+  kind: ImpactKind;
+  rate: number;
+  pan: number;
+  gain: number;
+}
+
+/** The spatial mix uses its own water sources and shares the gust and impact paths. */
 export interface StudyFrame {
   stream: number;
   streamPan: number;
   gust: number;
   gustPan: number;
-  drips: { kind: 'drip'; rate: number; pan: number; gain: number }[];
+  drips: ImpactSound[];
 }
 
 /** Reach full left or right at the edge of the listening area. */
@@ -43,7 +65,7 @@ function dripRate(id: string): number {
 
 /** Fixed state independent of flock size, number of contacts or distance travelled. */
 export class StudyMix {
-  private previousTime?: number;
+  private previous?: { time: number; x: number; y: number; active: boolean };
   private quiet = 1.5;
 
   constructor(private readonly referenceVolume: number, private readonly options: StudyOptions = {
@@ -62,8 +84,8 @@ export class StudyMix {
   update(sample: StudyScene, scene: SoundScene, settings: AudioSettings, dt: number, active: boolean,
     radius: number, maxEvents: number): StudyFrame {
     this.quiet -= dt;
-    const previous = this.previousTime;
-    this.previousTime = sample.time;
+    const previous = this.previous;
+    this.previous = { time: sample.time, x: scene.x, y: scene.y, active };
     // Curved response preserves zero and avoids a 20× jump at the top of the slider.
     const volume = active ? Math.max(0, settings.ambience) : 0;
     const level = 2 * volume / (volume + this.referenceVolume);
@@ -76,7 +98,11 @@ export class StudyMix {
 
     // Successive samples overlap. Only consume (last time, now], and deduplicate
     // repeated observations of one impact in the same sample by its stable ID.
-    const since = previous === undefined ? sample.time - dt : previous;
+    // A listener arriving at a new place cannot hear the previous interval.
+    // Reset the cursor after suspended playback or an unusually long clock gap.
+    if (previous && (!previous.active || sample.time - previous.time > .25 ||
+        Math.hypot(scene.x - previous.x, scene.y - previous.y) > radius / 2)) return frame;
+    const since = previous?.time ?? sample.time - Math.min(dt, .25);
     if (!sample.impacts.length) return frame;
     const seen = new Set<string>();
     for (const impact of sample.impacts) {
@@ -86,9 +112,13 @@ export class StudyMix {
       const distance = Math.hypot(dx, dy);
       if (distance >= radius) continue;
       seen.add(impact.id);
+      const material = impact.material ?? 'water';
+      const heavy = impact.kind !== 'rain';
+      const kind = material === 'leaf' ? 'leafHit' : material === 'soil' ? 'soilHit' : heavy ? 'drip' : 'rainHit';
       frame.drips.push({
-        kind: 'drip', rate: dripRate(impact.id), pan: pan((dx - dy) / radius),
-        gain: level * this.options.dripGain * (1 - distance / radius) ** 2,
+        id: impact.id, time: impact.time, material, kind,
+        rate: dripRate(impact.id) * (heavy && kind !== 'drip' ? .73 : 1), pan: pan((dx - dy) / radius),
+        gain: level * this.options.dripGain * (heavy ? 1 : .43) * (1 - distance / radius) ** 2,
       });
     }
     return frame;

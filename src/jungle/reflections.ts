@@ -113,22 +113,25 @@ function prepare(view: ForestView, crowns: readonly Crown[], study: boolean) {
 export function drawReflections(view: ForestView, crowns: readonly Crown[], study = false): void {
   const { world, scale, screen, time, commands } = view;
   if (!world.settings.water) return;
-  const light = world.weather === 'sun' ? 1 : world.weather === 'rain' ? .48 : .29;
+  // Cloud cover suppresses sun glints and breaks up the dark image of the
+  // canopy. Keep a diffuse sky contribution even in a heavy shower.
+  const { light, rain } = world.climate.at(time);
+  const skyLight = .24 + .76 * light;
   for (const s of prepare(view, crowns, study)) {
     const p = screen(s.x, s.y);
     const full = s.width * scale, height = s.height * scale;
     if (p.x + full / 2 < 0 || p.x - full / 2 > view.width || p.y + height / 2 < 0 || p.y - height / 2 > view.height) continue;
     const wave = .5 + .5 * Math.sin(s.phase + time * (1 + .14 * s.phase));
     const width = full * (s.region ? .8 + .2 * wave : .4 + .6 * wave);
-    const shade = (s.trunk ? .48 : 1) * (84 + 68 * wave);
+    const shade = (s.trunk ? .48 : 1) * (84 + 68 * wave) * (1 - .54 * rain);
     commands.push({
       id: s.id, x: p.x - width / 2, y: p.y - height / 2, width, height,
       layer: s.region ? .42 : .4, depth: s.x + s.y, region: s.region,
       color: s.region ? [255, 255, 255, Math.round(shade)]
-        : [182, 236, 224, Math.round(light * (10 + 64 * wave))],
+        : [182, 236, 224, Math.round(skyLight * (10 + 64 * wave))],
     });
     // A passing crest catches a narrower, brighter sliver inside the sky stroke.
-    if (!s.region && wave > .8) commands.push({
+    if (!s.region && wave > .8 && light > 0) commands.push({
       id: s.id + '/crest', x: p.x - width * .16, y: p.y - height / 2, width: width * .32, height: scale,
       layer: .41, depth: s.x + s.y, color: [235, 253, 232, Math.round(light * (wave - .8) * 465)],
     });

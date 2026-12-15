@@ -5,11 +5,12 @@ import { spec } from 'node:test/reporters';
 
 // Keep the fast and audio groups independent of generated assets.
 const audio = [
-  'audio.test.ts', 'config.test.ts', 'recordings.test.ts', 'stream-sound.test.ts',
+  'audio.test.ts', 'config.test.ts', 'recordings.test.ts', 'stream-sound.test.ts', 'weather-audio.test.ts',
   ...readdirSync('tests').filter(name => /^soundscape.*\.test\.ts$/.test(name)),
 ];
 const groups = new Map([
   ['audio', audio],
+  ['weather', ['weather.test.ts', 'weather-motion.test.ts', 'weather-audio.test.ts']],
   // The occlusion case uses the prepared atlas. No build or rebake here.
   ['depth', ['canvas-tint.test.ts', 'forest-detail.test.ts', 'forest-light.test.ts', 'reflections.test.ts']],
   ['fast', [...audio, 'agents.test.ts', 'core.test.ts', 'navigation.test.ts',
@@ -36,7 +37,7 @@ for (const arg of process.argv.slice(2)) {
 }
 
 if (!files.size) {
-  console.error('Select fast, audio, depth, or one or more test files, e.g. npm run test:focus -- tests/core.test.ts');
+  console.error('Select fast, audio, depth, weather, or one or more test files, e.g. npm run test:focus -- tests/core.test.ts');
   process.exit(1);
 }
 

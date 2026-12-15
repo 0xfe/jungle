@@ -1,7 +1,7 @@
 /** Lazy Web Audio adapter. One context shares decoded buffers, loops and a bounded voice pool. */
 import { BED_KINDS, SOUND_KINDS, type AudioSink, type BedKind, type AudioKind, type SoundFrame } from './mixer';
 import { synthesize, type SoundBuffer, type SoundTuning, type SoundKind } from './synthesis';
-import { synthesizeStudy, type StudyKind } from './study';
+import { PATTER, synthesizeStudy, type StudyKind } from './study';
 import { birdTake, loopPhase, streamRate, type FieldBank, type FieldKind } from './field';
 import { STREAM_SLOTS } from './spatial';
 
@@ -135,6 +135,10 @@ export class WebAudioSink implements AudioSink {
         if (kind !== 'drip') this.startLoop(kind, 1, true);
       }
     }
+    // Share each material's short transient across every contact in the shower.
+    if (!this.buffers.has('leafHit') && study?.drips.some(d => d.kind !== 'drip')) {
+      for (const kind of PATTER) this.register(kind, synthesizeStudy(kind, this.options.sampleRate, this.options.seed));
+    }
     for (const kind of STUDY_LOOPS) {
       const loop = this.beds.get(kind);
       if (!loop) continue;
@@ -176,7 +180,9 @@ export class WebAudioSink implements AudioSink {
         const take = event.kind === 'bird' ? birdTake(event.take) : undefined;
         const buffer = (take && this.buffers.get(take)) || this.buffers.get(event.kind);
         if (!buffer) continue;
-        const tuning = event.kind === 'drip' ? undefined : this.options.sounds?.[event.kind];
+        const tuning = 'material' in event
+          ? event.kind === 'drip' ? undefined : this.options.sounds?.rain
+          : this.options.sounds?.[event.kind];
         const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner();
         source.buffer = buffer;
         source.playbackRate.value = event.rate * (tuning?.speed ?? 1);

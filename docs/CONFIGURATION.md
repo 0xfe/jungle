@@ -4,6 +4,7 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 
 | Group | What to change |
 | --- | --- |
+| `weather` | Seconds to fade between weather choices, dry the canopy and sample rain contacts in each 2 × 2 tile cell. See [weather timing](WEATHER.md). |
 | `startup` | Randomize seed on browser load, deterministic fallback seed, preset, weather, pause/reduced-motion handling, initial menu visibility and regrowth seed increment |
 | `camera` | Initial/min/max zoom, zoom steps, automatic drift and its idle resume delay, keyboard speeds, easing and grid overlay |
 | `world.settings` / `limits` | Landscape/animal slider defaults and maximum values |

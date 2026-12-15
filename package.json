@@ -31,6 +31,7 @@
     "motion:preview": "tsx scripts/motion-preview.ts",
     "snakes:preview": "tsx scripts/snake-preview.ts",
     "rivers:preview": "tsx scripts/river-preview.ts",
+    "weather:preview": "tsx scripts/weather-preview.ts",
     "depth:preview": "tsx scripts/depth-preview.ts",
     "stream:preview": "npm run assets && tsx scripts/stream-preview.ts",
     "elephants:preview": "tsx scripts/elephant-preview.ts",

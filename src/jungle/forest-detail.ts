@@ -1,10 +1,12 @@
 /** Extra canopy tiers, trailing lianas and mossy roots registered to existing grove trees. */
 import { hash, project } from '../iso/math';
+import { quadBounds, type QuadCorners } from '../iso/quad';
 import { spriteRegion, visible, type Color, type Region } from '../iso/render';
 import { PLANT_FRAMES } from './animation';
 import { TILE } from './geometry';
 import { patchRoots } from './patches';
-import type { Crown, ForestView } from './forest-light';
+import { crownLean, crownScaleY, type Crown, type ForestView } from './forest-light';
+import { sampleWeather, windResponse } from './weather';
 
 /** Keep tints shared across the grove so Canvas can reuse its tinted frames. */
 const COOL_LEAVES: Color = [54, 125, 94, 255];
@@ -30,14 +32,30 @@ export function drawForestDetail(view: ForestView, crowns: readonly Crown[]): vo
     const tall = rank < .2 && form < .58 && tree.height > 108;
     const phase = hash(x, y, view.world.seed + 5);
     const frame = Math.floor((phase + view.time * (.13 + size * .08)) * PLANT_FRAMES);
+    const { wetness, wind } = sampleWeather(view.world, tree.x, tree.y, view.time, tree.height);
+    const heightScale = crownScaleY(wetness);
+    const lean = crownLean(wind) + .006 * Math.sin(view.time + phase * Math.PI * 2);
 
-    /** Local offsets and dimensions are logical pixels relative to the trunk foot. */
-    function place(id: string, region: Region, color: Color, left: number, top: number, w: number, h: number) {
-      const box = { x: foot.x + (flip ? -left - w : left) * scale, y: foot.y + top * scale,
-        width: w * scale, height: h * scale };
+    /** Offsets are relative to the foot. Mirror the sprite before applying the
+     * wind so that neighboring crowns always turn in the same direction. */
+    function place(id: string, region: Region, color: Color, left: number, top: number, w: number, h: number,
+      upper = 0, lower = 0) {
+      const x = foot.x + (flip ? -left - w : left) * scale, y = foot.y + top * scale;
+      const corners: QuadCorners | undefined = upper || lower ? [
+        { x: x + upper * scale, y }, { x: x + (upper + w) * scale, y },
+        { x: x + lower * scale, y: y + h * scale }, { x: x + (lower + w) * scale, y: y + h * scale },
+      ] : undefined;
+      const box = corners ? quadBounds(corners) : { x, y, width: w * scale, height: h * scale };
       if (!visible(box, width, height)) return;
-      view.commands.push({ ...box, id: id + '/' + tree.id, layer: 2, depth: tree.x + tree.y, region, color, flip });
+      view.commands.push({ ...box, corners, id: id + '/' + tree.id, layer: 2, depth: tree.x + tree.y, region, color, flip });
     }
+
+    // A vine's attachment follows the crown immediately. Its tip lags, passes
+    // through rest and settles. Sampling past wind keeps a paused revisit exact.
+    const swing = tall || form < .62
+      ? .18 * windResponse(view.world, tree.x, tree.y, view.time, .54, tree.height)
+        - .055 * windResponse(view.world, tree.x, tree.y, view.time, 1.42, tree.height)
+      : 0;
 
     // Bury the upper trunk inside the old crown, leaving the existing perch clear.
     if (tall) {
@@ -47,27 +65,29 @@ export function drawForestDetail(view: ForestView, crowns: readonly Crown[]): vo
       // inside the host foliage, even at opposite extremes of the wind.
       const lift = tree.height * (variant === 2 ? .37 : .66);
       const z = 1.02 + size * .2;
-      const sway = 2 * Math.sin(view.time + phase * Math.PI * 2);
       for (const mask of ['base', 'leaves']) {
         const spray = atlas.sprites[`patch-grove-${variant}-1-${mask}`]!;
         const anchor = spray.anchor[1] + offset.y;
         const region = spray.frames[0]!;
         const rows = mask === 'base' ? region.height : Math.round((anchor - 50) * region.height / spray.height);
+        const top = -(lift + anchor * z) * heightScale;
+        const h = rows * spray.height / region.height * z * heightScale;
         place('0-canopy-' + mask, { ...region, height: rows }, mask === 'base' ? BARK : COOL_LEAVES,
-          -(spray.anchor[0] + offset.x) * z + sway, -lift - anchor * z,
-          spray.width * z, rows * spray.height / region.height * z);
+          -(spray.anchor[0] + offset.x) * z, top, spray.width * z, h, -top * lean, -(top + h) * lean);
       }
       const trail = atlas.sprites['vine-3']!;
+      const attachment = (lift + 97 * z) * heightScale;
       place('0-trail', spriteRegion(trail, frame), MOSS,
-        -36 + sway, -lift - 97 * z, trail.width, tree.height * .93);
+        -36, -attachment, trail.width, tree.height * .93, attachment * lean, swing * tree.height);
     }
 
-    // Hide the fixed ends inside the canopy. The baked animation moves only the tips.
+    // Hide the upper ends inside the canopy. Baked motion adds small tip movements.
     if (tall || form < .62) {
       const vine = atlas.sprites['vine-' + Math.floor(phase * 4)]!;
       const length = tree.height * (tall ? .69 : .42 + .18 * size);
+      const attachment = tree.height * .91 * heightScale;
       place('0-vine', spriteRegion(vine, frame), MOSS,
-        tree.radius * .37 - vine.anchor[0], -tree.height * .91, vine.width, length);
+        tree.radius * .37 - vine.anchor[0], -attachment, vine.width, length, attachment * lean, swing * length);
     }
 
     if (tall || (rank > .55 && rank < .84)) {

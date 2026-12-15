@@ -27,6 +27,8 @@ export interface SoundScene {
   x: number; y: number; water: number; rain: number; canopy: number; night: number;
   emitters: readonly SoundEmitter[];
   study?: StudyScene;
+  /** Spatial exploration shares the weather layers without enabling the M1 stream. */
+  weather?: StudyScene;
   spatial?: SpatialScene;
 }
 export interface AudioSettings { master: number; ambience: number; wildlife: number }
@@ -82,9 +84,12 @@ export class Soundscape {
       .sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id)).slice(0, o.maxEmitters ?? 32);
     const next = new Map<string, Caller>(), wildlife = clamp(settings.wildlife);
     let study: StudyFrame | undefined;
-    if (scene.study) {
+    const environment = scene.study ?? (o.spatial && scene.weather);
+    if (environment) {
       this.study ??= new StudyMix(DEFAULT_AUDIO.ambience, o.study);
-      study = this.study.update(scene.study, scene, settings, step, active, radius, o.maxEvents ?? 4);
+      study = this.study.update(environment, scene, settings, step, active, radius, o.maxEvents ?? 4);
+      if (o.sounds?.rain?.enabled === false) study.drips = study.drips.filter(d => d.kind === 'drip');
+      if (o.sounds?.leaves?.enabled === false) study.gust = 0;
     } else this.study = undefined;
     const remainingEvents = (o.maxEvents ?? 4) - (study?.drips.length ?? 0);
 
@@ -101,7 +106,7 @@ export class Soundscape {
       const rate = (kind === 'elephant' || kind === 'tiger') ? .92 + random(c) * .16
         : (o.pitchMin ?? .8) + random(c) * ((o.pitchMax ?? 1.24) - (o.pitchMin ?? .8));
       if (o.sounds?.[kind]?.enabled !== false && events.length < remainingEvents) {
-        if (this.study && kind !== 'tiger' && kind !== 'elephant' && kind !== 'alien') {
+        if (scene.study && this.study && kind !== 'tiger' && kind !== 'elephant' && kind !== 'alien') {
           if (this.study.admitBird(gain, random(c))) {
             events.push({ kind, gain: gain * wildlife * .43, pan, rate: rate * voiceRate });
           }

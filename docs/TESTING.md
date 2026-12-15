@@ -8,14 +8,16 @@ Start with the affected file or group. The focused commands use Node's test runn
 npm run test:focus -- tests/stream-sound.test.ts
 npm run test:focus -- audio
 npm run test:focus -- depth
+npm run test:focus -- weather
 npm run test:fast
 npm run test:watch -- audio
 npm run test:watch -- tests/core.test.ts tests/agents.test.ts
 ```
 
 - **audio** covers synthesis, playback, configuration, recordings, stream sound and `tests/soundscape*.test.ts`.
+- **weather** checks wind, rain, contacts, replay and audio without an atlas. Use `npm run weather:preview -- --quick` for the [fixed shower](WEATHER.md) before rendering a full film.
 - **depth** covers canopy placement, lighting, water, twig occlusion and the Canvas tint path. Run `npm run assets` once for the real atlas. During artwork edits, use `npm run depth:preview -- --quick` for [two fixed views](DEPTH.md).
-- **fast** adds core math and rendering, agents, navigation, platform and terrain settings. Both groups work without the generated atlas manifest.
+- **fast** adds core math and rendering, agents, navigation, platform and terrain settings. The fast and audio groups work without the generated atlas manifest.
 - **watch** accepts the same groups and files as **focus**. Keep it in a second terminal while editing. Node watches the selected files and their imports. Restart when adding a test file or changing assets read from disk. Stop with Ctrl+C. If native file watching is unavailable, rerun **focus** after each change.
 
 For mixed files, select cases by name. These audio checks share files with expensive animation tests. Check the output for the expected test names.

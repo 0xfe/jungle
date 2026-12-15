@@ -34,7 +34,8 @@ const repositoryUrl = el<HTMLAnchorElement>('github-link').href;
 console.info(`Starting Infinite Jungle · v${__BUILD_INFO__.version}\n${repositoryUrl}`);
 const params = new URLSearchParams(location.search);
 // The study holds the camera while the world continues after Play.
-const streamStudy = params.get('study') === 'stream';
+const showerReview = params.get('study') === 'shower';
+const streamStudy = showerReview || params.get('study') === 'stream';
 // A/B listening at a fixed camera. The ordinary world uses the complete spatial mix.
 const mix = params.get('mix');
 const spatial = mix !== 'original' && mix !== 'm1';
@@ -47,6 +48,7 @@ const initialSeed = startupSeed(params.get('seed'), () => CONFIG.startup.randomi
   : CONFIG.startup.seed);
 let settings=normalizeSettings();
 let world = new InfiniteWorld(initialSeed,CONFIG.startup.habitat,undefined,settings);
+if (showerReview) world.climate.review();
 const recordings:Partial<Record<'elephant'|'tiger',SoundBuffer>>={};
 /** Loading and explicit playback are separate: no motion or audio before Play. */
 let audioReady=false, started=false;
@@ -118,12 +120,19 @@ function regrow(habitat = world.habitat): void {
   view.cameraX = start.x; view.cameraY = start.y; cameraVX = cameraVY = 0;
   if (streamStudy) {
     studyHome = start;
-    soundscape.reset();
     drift = false;
   }
+  soundscape.reset(); audioElapsed = 0;
   world.weather = weather; clock.reset(); syncUI(); announce(`New ${habitat} world, seed ${world.seed}.`);
 }
-function weather(): void { world.weather = (['sun', 'rain', 'dusk'] as Weather[])[(['sun', 'rain', 'dusk'].indexOf(world.weather) + 1) % 3]!; syncUI(); }
+/** T takes over from any remaining review cues, even midway through a fade. */
+function weather(): void {
+  const choices: Weather[] = ['sun', 'rain', 'dusk'];
+  const next = choices[(choices.indexOf(world.weather) + 1) % choices.length]!;
+  world.climate.select(next, world.time);
+  announce('Weather · ' + next);
+  syncUI();
+}
 function zoom(delta: number): void { pauseDrift(); view.zoom = clamp(view.zoom + delta, CONFIG.camera.minZoom, CONFIG.camera.maxZoom); syncUI(); }
 /** Return to the opening without resetting simulation time. */
 function recenter(): void {
@@ -170,7 +179,7 @@ let settingsTimer:ReturnType<typeof setTimeout>|undefined;
 function applyWorldSettings():void{
   clearTimeout(settingsTimer);settingsTimer=undefined;
   const weather=world.weather;world=new InfiniteWorld(world.seed,world.habitat,undefined,settings);world.weather=weather;
-  clock.reset();soundscape.reset();syncUI();announce('Landscape settings applied.');
+  clock.reset();soundscape.reset();audioElapsed = 0;syncUI();announce('Landscape settings applied.');
 }
 const controls:readonly [keyof WorldSettings,string,number][]=[['plants','Trees & undergrowth',CONFIG.world.limits.plants*100],['animals','Animal life',CONFIG.world.limits.animals*100],['water','Water abundance',CONFIG.world.limits.landscape*100],['waterSize','Lake size',CONFIG.world.limits.landscape*100],['barren','Barren clearings',CONFIG.world.limits.landscape*100],['meadow','Meadows',CONFIG.world.limits.landscape*100],['hills','Hills',CONFIG.world.limits.landscape*100]];
 function slider(container:HTMLElement,key:string,label:string,max:number,value:number,change:(n:number)=>void,unit=''){
@@ -241,7 +250,14 @@ window.addEventListener('keydown',audioGesture,{capture:true});
 window.addEventListener('pagehide',()=>audio.dispose());
 window.addEventListener('pageshow',()=>{syncSound();unlockSound();});
 el('help-button').onclick = () => help(); el('close-help').onclick = () => { help(false); el('help-button').focus(); };
-el('pause').onclick = () => { paused = !paused; syncUI(); };
+/** Consume any old contacts immediately at either edge of a pause. */
+function togglePause(): void {
+  paused = !paused;
+  audioElapsed = 0;
+  updateAudio(0);
+  syncUI();
+}
+el('pause').onclick = togglePause;
 el('zoom-in').onclick = () => zoom(CONFIG.camera.zoomStep); el('zoom-out').onclick = () => zoom(-CONFIG.camera.zoomStep);
 /** The explicit call shortcut cycles designs without disturbing other visiting crews. */
 let nextCalledShip=0;
@@ -276,7 +292,7 @@ function executeCommand(key:string):void {
   }
   else if (key === 'n') nextLandscape();
   else if (key === 'j') nextWildlife();
-  else if (key === ' ') { paused = !paused; syncUI(); }
+  else if (key === ' ') togglePause();
   else if (key === 'p') drift = !drift;
   else if (key === 'g') view.grid = !view.grid;
   else if (key === '+' || key === '=') zoom(CONFIG.camera.zoomStep);
@@ -316,7 +332,7 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => { if (keys.delete(e.key.toLowerCase())&&e.key.toLowerCase()!=='shift') pauseDrift(); });
 function clearNavigation(): void { if(pointers.navigating||keys.size>Number(keys.has('shift')))pauseDrift(); keys.clear(); pointers.clear(); menuTap.clear(); secretTaps.clear(); menuPointers.clear();keepMenuAwake();cameraVX = cameraVY = 0; }
 window.addEventListener('blur', clearNavigation);
-document.addEventListener('visibilitychange', () => { last = 0; clearNavigation(); updateAudio(0); });
+document.addEventListener('visibilitychange', () => { last = 0; audioElapsed = 0; clearNavigation(); updateAudio(0); });
 function bindCanvas(): void {
   canvas.addEventListener('pointerdown', e => {
     if (!started || e.button !== 0 || !pointers.begin(e.pointerId, { x: e.clientX, y: e.clientY })) return;

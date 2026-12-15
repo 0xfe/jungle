@@ -6,6 +6,7 @@ import { TILE } from './geometry';
 import type { InfiniteWorld } from './infinite';
 import { isGrove, patchRoots, treePerchHeight } from './patches';
 import type { AtlasManifest } from './scene';
+import { sampleWeather, windResponse } from './weather';
 
 /** One frame's shared projection and painter list. */
 export interface ForestView {
@@ -52,18 +53,32 @@ export function forestCrowns(world: InfiniteWorld): readonly Crown[] {
   return crowns;
 }
 
-/** The angled light shifts the shadow slightly down and right of the trunk.
- * A receiver uses the same footprint, independent of camera pan, zoom or DPR. */
-function footprint(tree: Crown) {
-  const delta = unproject({ x: tree.height * .32, y: tree.height * .11 }, TILE);
-  return { x: tree.x + delta.x, y: tree.y + delta.y, radius: tree.radius * 1.88 };
+/** Shared trunk shear. Use screen-horizontal wind even for mirrored artwork. */
+export function crownLean(response: number): number {
+  return .082 * response;
+}
+
+/** Water load lowers the crown while its foot stays planted. */
+export function crownScaleY(wetness: number): number {
+  return 1 - .041 * wetness;
+}
+
+/** The same displacement that moves a crown also shifts its cast shadow.
+ * Receivers use this footprint independently of camera pan, zoom and DPR. */
+function footprint(tree: Crown, view: ForestView) {
+  const { world, time } = view;
+  const { wetness, light, gust, wind } = sampleWeather(world, tree.x, tree.y, time, tree.height);
+  const height = tree.height * crownScaleY(wetness);
+  const lean = crownLean(wind);
+  const delta = unproject({ x: height * (.32 + lean), y: height * .11 }, TILE);
+  return { x: tree.x + delta.x, y: tree.y + delta.y, radius: tree.radius * 1.88, light, gust };
 }
 
 /** A small fixed tint set keeps the Canvas cache independent of travel distance. */
-export function inShade(crowns: readonly Crown[], x: number, y: number): boolean {
+export function inShade(crowns: readonly Crown[], x: number, y: number, view: ForestView): boolean {
   for (const tree of crowns) {
     if (Math.abs(tree.x - x) > 2 || Math.abs(tree.y - y) > 2) continue;
-    const shade = footprint(tree);
+    const shade = footprint(tree, view);
     const p = project({ x: x - shade.x, y: y - shade.y }, TILE);
     // The edge of the mask feathers out. Use its denser core for coat and bark color.
     if (p.x * p.x + 4 * p.y * p.y < .58 * shade.radius * shade.radius) return true;
@@ -89,17 +104,27 @@ export function footContact(view: ForestView, id: string, x: number, y: number, 
 /** The shadow lies over litter and water plants but beneath moving foam. A
  * separate low bank of vapor shares the depth sort with trunks and animals. */
 export function drawForestLight(view: ForestView, crowns: readonly Crown[]) {
-  const { world, screen } = view;
+  const { world, screen, time, scale } = view;
   for (const tree of crowns) {
-    const shadow = footprint(tree);
+    const root = screen(tree.x, tree.y);
+    const margin = (3 * tree.radius + 22) * scale;
+    if (root.x < -margin || root.x > view.width + margin ||
+        root.y < -margin || root.y > view.height + margin) continue;
+    const shadow = footprint(tree, view);
     const center = screen(shadow.x, shadow.y);
     const depth = tree.x + tree.y;
-    const root = screen(tree.x, tree.y);
+    const { light, gust } = shadow;
     // Diffuse ambient occlusion fills the gaps between overlapping crowns.
     stamp(view, 'understory/' + tree.id, 'shadow', root,
       tree.radius * 6, tree.radius * 3, 127, depth, .96);
     stamp(view, 'canopy/' + tree.id, 'stream-shade', center, 2 * shadow.radius, shadow.radius,
-      world.weather === 'sun' ? 125 : 96, depth, .97);
+      Math.round(55 + 70 * light - 23 * gust), depth, .97);
+    // A turning crown exposes a warm gap at the back of its shadow.
+    if (light * gust > .04) {
+      stamp(view, 'sunbreak/' + tree.id, 'stream-light', {
+        x: 1.45 * root.x - .45 * center.x, y: root.y - .23 * shadow.radius * scale,
+      }, 1.8 * shadow.radius, .94 * shadow.radius, Math.round(95 * light * gust), depth, .98);
+    }
     stamp(view, 'contact/' + tree.id, 'shadow', root,
       tree.radius * 1.44, tree.radius * .54, 244, depth, 1.05);
   }
@@ -109,9 +134,18 @@ export function drawForestLight(view: ForestView, crowns: readonly Crown[]) {
       if (!world.tileAt(p.x, p.y)) continue;
       const density = hash(Math.floor(p.x), Math.floor(p.y), world.seed);
       const center = screen(p.x, p.y);
-      center.y -= (49 + 23 * density) * view.scale;
+      if (center.x < -264 * scale || center.x > view.width + 264 * scale ||
+          center.y < -90 * scale || center.y > view.height + 170 * scale) continue;
+      // Vapor follows the air after the crowns move, then lifts and disperses
+      // as intercepted water evaporates. Depth remains fixed at this bank.
+      const { wetness } = sampleWeather(world, p.x, p.y, time);
+      const wind = windResponse(world, p.x, p.y, time, .72);
+      const drift = Math.sin(time * .22 + 6 * density);
+      center.x += (33 * wind + 11 * drift) * scale;
+      center.y -= (56 + 16 * density - 17 * wetness + 5 * drift) * scale;
+      const opacity = (52 + 112 * wetness) * (1 - .36 * Math.abs(wind));
       stamp(view, 'mist/' + path.id + '/' + i, 'volcano-smoke', center,
-        424, 165, Math.round((.66 + density * .55) * (world.weather === 'rain' ? 144 : 81)), p.x + p.y, 2);
+        424, 145 + 35 * wetness, Math.round((.66 + density * .55) * opacity), p.x + p.y, 2);
     }
   }
 }

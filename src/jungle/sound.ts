@@ -1,9 +1,12 @@
-/** Translate nearby wildlife, habitat and optional stream observations into a listener scene. */
+/** Translate wildlife, habitat and the local weather field into a listener scene. */
 import { VolcanicWildlifeAgent } from './agents/volcanic-wildlife';
-import { sampleStream } from './stream-study';
+import { LEAF_TIP, sampleStream, streamBoughs } from './stream-study';
+import { sampleWeather, windResponse } from './weather';
+import { weatherImpacts } from './impacts';
 import { CONFIG } from '../config';
 import type { WaterSource } from '../audio/spatial';
-import { clamp, type Vec2 } from '../iso/math';
+import type { Impact } from '../audio/study-mix';
+import { clamp, hash, type Vec2 } from '../iso/math';
 import type { BirdKind, SoundScene, SoundEmitter } from '../audio';
 import { SpacecraftAgent, DeerAgent, WildlifeAgent, PlantAgent, LandscapePatchAgent } from './agents';
 import { InfiniteWorld } from './infinite';
@@ -12,8 +15,9 @@ const calls:Readonly<Record<string,BirdKind|'elephant'|'tiger'>>={tiger:'tiger',
 /** Scene adapter: isometric x-y determines stereo pan in the reusable planner. */
 export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,spatial=true):SoundScene{
  let water=0,trees=0,total=0;const emitters:SoundEmitter[]=[];
- const crowns: Vec2[] = [];
- const tree = (p: Vec2) => {
+ const crowns: CanopySource[] = [];
+ const reeds: Vec2[] = [];
+ const tree = (p: CanopySource) => {
    if (Math.hypot(p.x - x, p.y - y) > CONFIG.audio.radius) return;
    trees++;
    if (spatial) crowns.push(p);
@@ -32,7 +36,13 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
     emitters.push({id:c.id,x:c.x,y:c.y,speed:0,phase:0,bird:false,call:'alien',rate:({saucer:1.12,lander:.85,scout:1.3})[a.kind]});
    continue;
   }
-  if(a instanceof LandscapePatchAgent){a.supports.forEach(tree);continue;}
+  if (a instanceof LandscapePatchAgent) {
+    a.supports.forEach(tree);
+    if (spatial) for (const piece of a.pieces) {
+      if (piece.style === 'wet' || piece.style === 'bush') reeds.push(piece);
+    }
+    continue;
+  }
   if(Math.hypot(a.x-x,a.y-y)>CONFIG.audio.radius)continue;
   if(a instanceof PlantAgent){if(a.kind==='tree')tree(a);continue;}
   if(!(a instanceof DeerAgent||a instanceof WildlifeAgent))continue;
@@ -42,13 +52,69 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
   if(!bird&&['whale','fish','monkey','crab','boa','smallSnake','squirrel','toad','beaver','crocodile'].includes(a.kind))continue;
   emitters.push({id:a.id,x:a.x,y:a.y,speed:a.speed,phase:a.gait,bird,call:calls[a.kind]});
  }
- const scene:SoundScene={x,y,water:total?water/total:0,canopy:Math.min(1,trees/CONFIG.audio.canopyTrees),rain:world.weather==='rain'?1:0,night:world.weather==='dusk'?1:0,emitters};
- if(study)scene.study={...sampleStream(world,x,y,world.time),time:world.time};
+ const weather = sampleWeather(world, x, y, world.time);
+ const scene: SoundScene = {
+   x, y, water: total ? water / total : 0, canopy: Math.min(1, trees / CONFIG.audio.canopyTrees),
+   rain: weather.rain, night: weather.dusk, emitters,
+ };
+ if (study) scene.study = { ...sampleStream(world, x, y, world.time), time: world.time };
  if (spatial) {
    for (const emitter of emitters) if (!emitter.loop) emitter.cover = foliageCover(scene, emitter, crowns);
    scene.spatial = { time: world.time, sources: riverSources(world, scene, crowns) };
+   if (study) for (const bough of streamBoughs(world)) crowns.push({ ...bough.root, height: -LEAF_TIP.y });
+   const rustle = canopyRustle(world, scene, crowns, reeds);
+   const local = {
+     gust: rustle.gust * (1 - .12 * weather.wetness), gustPan: rustle.gustPan, time: world.time,
+     impacts: audibleImpacts(world, scene, study),
+   };
+   if (scene.study) Object.assign(scene.study, local);
+   else scene.weather = { ...local, water: 0, waterPan: 0 };
+   // An intercepted shower is quieter below the canopy. Individual leaf taps
+   // remain audible here, and the residual wet leaves rustle more softly.
+   scene.rain *= .58 + .42 * weather.exposure;
  }
  return scene;
+}
+
+/** Match the compositor's altitude above the ground for exposed crown motion. */
+interface CanopySource extends Vec2 { height?: number }
+
+/** Follow the center of the moving crowns, in projected stereo. Weight by the
+ * energy of the pulse so a passing front can be heard even across a wide stand. */
+function canopyRustle(world: InfiniteWorld, listener: Vec2, trees: readonly CanopySource[], reeds: readonly Vec2[]) {
+  const radius = CONFIG.audio.radius;
+  let energy = 0, total = 0, pan = 0;
+  const add = (plant: Vec2, strength: number, height = 0) => {
+    const dx = plant.x - listener.x, dy = plant.y - listener.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance >= radius) return;
+    const weight = strength * (1 - distance / radius) ** 2;
+    const power = weight * windResponse(world, plant.x, plant.y, world.time, 0, height) ** 2;
+    energy += power;
+    total += weight;
+    pan += power * clamp((dx - dy) / 2.5, -1, 1);
+  };
+  for (const tree of trees) add(tree, 1, tree.height);
+  for (const reed of reeds) add(reed, .55);
+  return { gust: Math.sqrt(energy / Math.max(1, total)), gustPan: pan / (energy + .005) };
+}
+
+/** The continuous rain bed represents most contacts. Pick sparse, repeatable
+ * nearby accents in world space. Heavy releases get first claim on the budget. */
+function audibleImpacts(world: InfiniteWorld, listener: Vec2, study: boolean): Impact[] {
+  const drops: Impact[] = [], taps: Impact[] = [];
+  for (const { x, y, time, id, kind, material } of weatherImpacts(world, world.time, study)) {
+    const age = world.time - time;
+    if (age < 0 || age > .25) continue;
+    const distance = Math.hypot(x - listener.x, y - listener.y);
+    if (distance >= CONFIG.audio.radius) continue;
+    if (kind === 'drip') drops.push({ x, y, time, id, kind, material });
+    else if (hash(Math.floor(x * 256), Math.floor(y * 256),
+      world.seed + Math.floor(time * 10)) < .2 * (1 - distance / CONFIG.audio.radius)) {
+      taps.push({ x, y, time, id, kind, material });
+    }
+  }
+  return drops.concat(taps);
 }
 
 /** Approximate intervening foliage along the open sightline. Ignore the source's own tree. */

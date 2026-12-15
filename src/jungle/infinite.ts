@@ -1,3 +1,5 @@
+/** Chunk streaming, world simulation and deterministic checkpoint storage. */
+import { Climate } from './weather';
 import { zenAt, zenSitesIn, zenPlants, nearestZen, type ZenSite, type ZenPlant } from './zen-sites';
 import { ZenGardenAgent } from './agents/zen';
 import { ARTIFACT_KINDS } from './artifacts';
@@ -61,7 +63,23 @@ export class InfiniteWorld {
   /** Presentation provides a conservative visibility test for replacement admission. */
   spawnHidden: ((x:number,y:number)=>boolean)|undefined;
   bankCover: RiverBank[] = [];
-  time = 0; previousTime = 0; weather: Weather = CONFIG.startup.weather; generated = 0; renderedNow = 0; renderedTotal = 0;
+  time = 0; previousTime = 0; generated = 0; renderedNow = 0; renderedTotal = 0;
+  readonly climate = new Climate();
+  /** Assignment establishes a fixed initial condition. Manual changes use climate.select. */
+  get weather(): Weather { return this.climate.at(this.time).target; }
+  set weather(target: Weather) { this.climate.set(target); }
+
+  /** Continuous crown interception height in logical pixels. The outer edge
+   * fades to zero. Overlapping crowns catch water on their highest surface. */
+  canopyHeight(x: number, y: number): number {
+    let top = 0;
+    this.trunks.visit(x - .7, y - .7, x + .7, y + .7, tree => {
+      const d = ((x - tree.x) ** 2 + (y - tree.y) ** 2) / .49;
+      if (d < 1) top = Math.max(top, treePerchHeight(tree) * (1 - d * d));
+    });
+    return top;
+  }
+
   private membership = ''; private pinned = new Set<string>();
   private visitors:SpacecraftAgent[]=[];
   private occupiedLandings:{x:number;y:number;radius:number}[]=[];
@@ -307,13 +325,14 @@ export class InfiniteWorld {
   update(dt: number): void {
     this.snapshotLandings();
     this.previousTime = this.time; this.time += dt;
+    const atmosphere = this.climate.at(this.time);
+    const light = .25 + .55 * atmosphere.light, wind = 1 + .5 * atmosphere.rain;
     const environment:Omit<VolcanoEnvironment,'nearby'>={
       ...{spawnHidden:this.spawnHidden,canLand:(x:number,y:number)=>this.canLand(x,y)},
       perches: (x,y,radius) => {const result: {x:number;y:number;height:number;root:{x:number;y:number}}[]=[];this.trunks.visit(x-radius,y-radius,x+radius,y+radius,p=>{if(Math.hypot(p.x-x,p.y-y)<=radius)result.push({x:p.x+.17,y:p.y,height:treePerchHeight(p),root:{x:p.x,y:p.y}});});return result.sort((a,b)=>a.x-b.x||a.y-b.y);},
       time: this.time, canMove: (x, y) => this.canMove(x, y),
       sample: (x, y) => {
         const tile = this.tileAt(x,y), material=tile?.materialAt(x,y), elevation=tile?.heightAt(x,y);
-        const light=this.weather==='dusk'?.25:.8,wind=this.weather==='rain'?1.5:1;
         const refuge=this.pagodas.some(s=>Math.hypot(x-s.x,y-s.y)<6);
         if(tile)return {refuge,moisture:terrainMoisture(material!),elevation:elevation!,water:material!>=TerrainKind.Shallow,
           depth:material===TerrainKind.Deep?1:material!>=TerrainKind.Shallow?.25:0,
@@ -339,10 +358,11 @@ export class InfiniteWorld {
       const record = { terrain: a.terrain.data, agents: jungleAgents.encode(a.agents) };
       this.cache.put(a.x, a.y, record, record.terrain.length + record.agents.length + 256, this.pinned);
     }
-    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(29); w.u32(this.seed);
+    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(30); w.u32(this.seed);
     for(const key of SETTING_KEYS)w.f64(this.settings[key]);
     w.u8(['rainforest', 'flowering', 'wetland'].indexOf(this.habitat)); w.u8(['sun', 'rain', 'dusk'].indexOf(this.weather));
     for (const n of [this.time, this.previousTime, this.generated, this.renderedTotal, this.cache.expired]) w.f64(n);
+    this.climate.write(w);
     w.blob(this.explored.registers); w.blob(this.drawn.registers); w.u32(this.cache.size);
     for (const c of this.cache.values()) { w.f64(c.x); w.f64(c.y); w.blob(c.value.terrain); w.blob(c.value.agents); }
     return w.finish();
@@ -350,13 +370,15 @@ export class InfiniteWorld {
   static restore(bytes: Uint8Array, budget = DEFAULT_WORLD_BUDGET): InfiniteWorld {
     if (bytes.length > budget.maxBytes + 65536) throw new Error('Checkpoint exceeds memory budget');
     const r = new BinaryReader(bytes);
-    if (r.u32() !== 0x4a4e474c || r.u8() !== 29) throw new Error('Unsupported world checkpoint');
+    const magic = r.u32(), version = r.u8();
+    if (magic !== 0x4a4e474c || (version !== 29 && version !== 30)) throw new Error('Unsupported world checkpoint');
     const seed = r.u32(), settings=Object.fromEntries(SETTING_KEYS.map(k=>[k,r.f64()])) as unknown as WorldSettings;
     for(const k of SETTING_KEYS)if(settings[k]!==normalizeSettings(settings)[k])throw new Error('Invalid world settings');
     const habitat = (['rainforest', 'flowering', 'wetland'] as const)[r.u8()], weather = (['sun', 'rain', 'dusk'] as const)[r.u8()];
     if (!habitat || !weather) throw new Error('Invalid world settings');
     const world = new InfiniteWorld(seed, habitat, budget,settings); world.weather = weather;
     world.time = r.f64(); world.previousTime = r.f64(); world.generated = r.f64(); world.renderedTotal = r.f64(); world.cache.expired = r.f64();
+    if (version === 30) world.climate.read(r);
     const explored = r.blob(), drawn = r.blob();
     if (explored.length !== 4096 || drawn.length !== 4096 || explored.some(n => n > 21) || drawn.some(n => n > 21)) throw new Error('Invalid exploration sketch');
     world.explored.registers.set(explored); world.drawn.registers.set(drawn);
