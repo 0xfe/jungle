@@ -19,6 +19,8 @@ npm ci
 npm run dev
 ```
 
+After Play, the camera rests for 24 seconds, then drifts slowly. Press **P** to stay put or **Q** for a quiet visit. Try the [sheltered pond](http://localhost:5174/?seed=2718) or [wooded river](http://localhost:5174/?seed=42) and see [the travel notes](docs/JOURNEY.md).
+
 Try the [after-rain stream study](http://localhost:5174/?study=stream&seed=2718&x=-99.73&y=81.34) locally. Press **Play** and let the camera stay still. See [the study notes](docs/STREAM-STUDY.md) for captures and [the immersion plan](docs/IMMERSION.md) for what comes next.
 
 Open **http://localhost:5174** for the full-screen jungle. Once loading finishes, click the centered **Play** button to start with sound on (desktop and mobile). Until then, the scene and its controls stay still. **Click the jungle or press Enter / Return to show or hide the compact bottom menu.** After Play, only the mute button is visible initially, in the top right. Tap the scene on touchscreens to show or hide the menu; double-tap to show it. The GitHub icon opens the [official repository](https://github.com/0xfe/jungle) in a new tab. The menu fades after 3 seconds unused and stays visible while Settings or Help is open; `?` opens Help even while the menu is hidden. This builds assets/code and starts a local static server. It doesn't watch files: rebuild and refresh after edits. Use `PORT=8080 npm run serve` for another port.
@@ -74,11 +76,12 @@ The browser console prints a startup banner and repository link, followed by an 
 | `?` | Open Help, even with the menu hidden: FPS, per-stage CPU timing, world/cache/memory statistics and expanded, tappable keyboard commands |
 | `R` | Generate a new seeded world |
 | `1` / `2` / `3` | Rainforest / flowering / wetland preset |
-| `T` | Sun / rain / dusk |
+| `T` / `Shift+T` | Choose rain, dusk or sun / restore automatic weather |
+| `Q` | Toggle quiet visits. Direct visits still work. |
 | `Space` | Pause or resume simulation and automatic travel |
 | `P` | Toggle slow one-way camera drift |
 | `+` / `−` / mouse wheel / pinch | Zoom from 65% to 250% |
-| `Home` / `0` | Return to the seeded starting forest |
+| `Home` / `0` | Return to the opening or requested URL camera and zoom |
 | `G` | Show tile seams |
 | `Esc` | Close settings or the field guide |
 

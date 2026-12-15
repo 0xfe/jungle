@@ -10,6 +10,7 @@ export interface FlockOptions {
   historySeconds: number;
   maxHistory: number;
   leadGain: number;
+  gullRestSeconds?: number;
 }
 
 /** A candidate exists for one planning update. No agent is retained by the mixer. */
@@ -35,6 +36,7 @@ export function sings(emitter: SoundEmitter): boolean {
 export class Flock {
   private time = 0;
   private nextLead = 1.5;
+  private nextGull = 0;
   private reply?: { at: number; id: string; x: number; y: number };
   private lastKind?: BirdKind;
   private lastTake?: number;
@@ -63,8 +65,14 @@ export class Flock {
   private remember(candidate: Candidate): void {
     const { callGapMin = 1.5, callGapMax = 6, sounds } = this.options;
     const { maxHistory, historySeconds, quietMinSeconds } = this.tuning;
+    const variation = this.random();
+    // On open water a different bird can replay the same single take each
+    // turn. Share this rest across caller IDs without delaying other species.
+    if (candidate.kind === 'gull') {
+      this.nextGull = this.time + (this.tuning.gullRestSeconds ?? 0) * (1 + variation);
+    }
     if (maxHistory <= 0 || historySeconds <= 0) return;
-    const delay = (callGapMin + this.random() * (callGapMax - callGapMin))
+    const delay = (callGapMin + variation * (callGapMax - callGapMin))
       * (sounds?.[candidate.kind]?.intervalScale ?? 1);
     this.cooling.set(candidate.id, this.time + Math.min(historySeconds, quietMinSeconds + delay));
     if (this.cooling.size > maxHistory) this.cooling.delete(this.cooling.keys().next().value!);
@@ -77,7 +85,7 @@ export class Flock {
     for (const a of nearby) {
       if (a.loop || !sings(a) || a.id === answering || this.cooling.has(a.id)) continue;
       const kind = (a.call ?? 'bird') as BirdKind;
-      if (sounds?.[kind]?.enabled === false) continue;
+      if (sounds?.[kind]?.enabled === false || (kind === 'gull' && this.time < this.nextGull)) continue;
       const dx = a.x - scene.x, dy = a.y - scene.y;
       const gain = (1 - Math.hypot(dx, dy) / radius) ** 1.25 * transmission(a);
       if (gain < .08) continue;
@@ -123,16 +131,19 @@ export class Flock {
     const { pitchMin = .8, pitchMax = 1.24 } = this.options;
     const rate = chosen.rate * (pitchMin + this.random() * (pitchMax - pitchMin));
     const weather = 1 + .45 * scene.rain + .85 * scene.night;
+    // Apply a change in habitat at the next phrase. Crossing a boundary never
+    // shortens a rest already in progress or resets individual caller history.
+    const rest = scene.spatial?.callGapScale ?? 1;
     if (!answer) {
       const gap = quietMinSeconds + this.random() * (quietMaxSeconds - quietMinSeconds);
-      this.nextLead = this.time + gap * weather;
-      if (this.random() < replyChance / weather) {
+      this.nextLead = this.time + gap * weather * rest;
+      if (this.random() < replyChance / (weather * rest)) {
         const duration = (this.options.sounds?.[chosen.kind]?.duration ?? 1.8)
           / (rate * (this.options.sounds?.[chosen.kind]?.speed ?? 1));
         this.reply = { id: chosen.id, at: this.time + duration + .45 + this.random(), x: scene.x, y: scene.y };
       }
     } else {
-      this.nextLead = Math.max(this.nextLead, this.time + quietMinSeconds);
+      this.nextLead = Math.max(this.nextLead, this.time + quietMinSeconds * rest);
     }
     const gain = .55 * chosen.gain * wildlife * leadGain * (answer ? .45 : 1)
       * (chosen.kind === 'gull' ? .6 : 1) / weather;

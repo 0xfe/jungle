@@ -3,7 +3,13 @@ import type { AudioSettings, SoundFrame, SoundScene } from './mixer';
 
 /** A nearby section of current. Pan is projected by the scene, gain includes distance and cover. */
 export interface WaterSource { id: string; gain: number; pan: number }
-export interface SpatialScene { time: number; sources: WaterSource[] }
+/** Optional local cues allow callers without a habitat map to keep the base mix. */
+export interface SpatialScene {
+  time: number;
+  sources: WaterSource[];
+  callGapScale?: number;
+  daytimeInsects?: number;
+}
 export interface SpatialFrame { streams: WaterSource[] }
 
 /** Linear levels at the reference volume. Times are in seconds. */
@@ -67,7 +73,8 @@ export class SpatialMix {
     frame.beds.leaves = level * options.forestGain * (.46 + .54 * scene.canopy) *
       (.94 + .08 * Math.sin(time * .37) + .1 * Math.sin(time * .113));
     frame.beds.water = level * options.pondGain * Math.sqrt(scene.water) * (1 - current * .8);
-    frame.beds.insects = level * options.duskGain * scene.night * (.55 + .45 * scene.canopy);
+    const insects = scene.night + (1 - scene.night) * (spatial.daytimeInsects ?? 0);
+    frame.beds.insects = level * options.duskGain * insects * (.55 + .45 * scene.canopy);
     if (!frame.study) for (const event of frame.events) if (event.kind === 'step') event.gain *= .2;
   }
 }

@@ -76,6 +76,8 @@ export class Soundscape {
   private voices = new Map<string, Caller>();
   private choir = [caller('canopy-low'), caller('canopy-trill'), caller('canopy-drum')];
   private eventClock = 0;
+  // A passing herd shares one trumpet recording, even as the nearest 32 IDs change.
+  private herdRest = 0;
 
   constructor(private readonly options: SoundscapeOptions = {}) {}
 
@@ -83,6 +85,7 @@ export class Soundscape {
   update(scene: SoundScene, dt: number, settings: AudioSettings = DEFAULT_AUDIO, active = true): SoundFrame {
     const o = this.options, radius = o.radius ?? 5;
     const events: AudioEvent[] = [], step = active ? clamp(dt, 0, .5) : 0;
+    this.herdRest = Math.max(0, this.herdRest - step);
     this.eventClock = Math.max(0, this.eventClock - step);
     const distance = (a: SoundEmitter) => Math.hypot(a.x - scene.x, a.y - scene.y);
     const nearby = scene.emitters.filter(a => distance(a) < radius)
@@ -109,7 +112,9 @@ export class Soundscape {
     const emit = (c: Caller, kind: CallKind, gain: number, pan: number, voiceRate = 1) => {
       const rate = (kind === 'elephant' || kind === 'tiger') ? .92 + random(c) * .16
         : (o.pitchMin ?? .8) + random(c) * ((o.pitchMax ?? 1.24) - (o.pitchMin ?? .8));
-      if (o.sounds?.[kind]?.enabled !== false && events.length < remainingEvents) {
+      const trumpet = scene.spatial && kind === 'elephant';
+      const eligible = !trumpet || this.herdRest === 0;
+      if (eligible && o.sounds?.[kind]?.enabled !== false && events.length < remainingEvents) {
         if (scene.study && this.study && kind !== 'tiger' && kind !== 'elephant' && kind !== 'alien') {
           if (this.study.admitBird(gain, random(c))) {
             events.push({ kind, gain: gain * wildlife * .43, pan, rate: rate * voiceRate });
@@ -119,6 +124,9 @@ export class Soundscape {
       const delay = kind === 'tiger' ? 30 : kind === 'elephant' ? 18 + random(c) * 24
         : (o.callGapMin ?? 1.5) + random(c) * ((o.callGapMax ?? 6) - (o.callGapMin ?? 1.5));
       c.remaining = delay * (1 + scene.rain * .45 + scene.night * .55) * (o.sounds?.[kind]?.intervalScale ?? 1);
+      // A skipped caller draws another individual rest. Never queue an answer
+      // or extend a rest indefinitely while other elephants take their turns.
+      if (trumpet && eligible) this.herdRest = c.remaining;
     };
 
     let hover = 0, hoverPan = 0, zen = 0;
@@ -198,6 +206,7 @@ export class Soundscape {
     this.voices.clear();
     this.choir = [caller('canopy-low'), caller('canopy-trill'), caller('canopy-drum')];
     this.eventClock = 0;
+    this.herdRest = 0;
   }
 }
 

@@ -10,6 +10,7 @@ const audio = [
 ];
 const groups = new Map([
   ['audio', audio],
+  ['journey', ['opening.test.ts', 'visit.test.ts', 'navigation.test.ts', 'regions.test.ts', 'weather.test.ts']],
   ['weather', ['weather.test.ts', 'weather-motion.test.ts', 'weather-audio.test.ts']],
   ['contacts', ['contact-sound.test.ts', 'toucan-contact.test.ts', 'deer-contact.test.ts', 'animal-contacts.test.ts']],
   // The occlusion case uses the prepared atlas. No build or rebake here.

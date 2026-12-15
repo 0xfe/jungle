@@ -1,3 +1,5 @@
+/** Volcanic simulation, collision, save and presentation checks. */
+import { QuietVisit } from '../src/jungle/visit';
 import { volcanicApproaches } from '../src/jungle/volcanic-encounters';
 import { riverPaths } from '../src/jungle/rivers';
 import { DEFAULT_SETTINGS } from '../src/jungle/settings';
@@ -13,6 +15,12 @@ import { AgentSystem } from '../src/agents';
 import { readFile } from 'node:fs/promises';
 import { composeInfinite, spawnOutsideView } from '../src/jungle/infinite-scene';
 import type { AtlasManifest } from '../src/jungle/scene';
+
+// Parse the large immutable atlas once, only when a composition test is selected.
+let cachedAtlas: AtlasManifest | undefined;
+async function volcanicAtlas(): Promise<AtlasManifest> {
+  return cachedAtlas ??= JSON.parse(await readFile('public/assets/jungle.json', 'utf8'));
+}
 
 const seed=2718,v=nearestVolcano(seed),dt=1/60;
 const env:VolcanoEnvironment={time:0,sample:()=>({moisture:.5,light:.8,wind:0,elevation:0,water:false}),canMove:()=>true,nearby:()=>[],spawnHidden:()=>true};
@@ -100,7 +108,7 @@ test('volcano world checkpoints retain bounded lifecycle state and exact continu
 });
 
 test('volcano composition includes grounded scar, crust, active vent and brief flame/smoke/ash without new textures',async()=>{
-  const atlas:AtlasManifest=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+  const atlas = await volcanicAtlas();
   for(let i=0;i<4;i++)assert.ok(atlas.sprites[`volcano-${i}`]);assert.ok(atlas.width<=4096&&atlas.height<=4096);
   const w=new InfiniteWorld(seed),view={width:1000,height:750,pixelRatio:1,zoom:1,grid:false,cameraX:v.x,cameraY:v.y+2};
   w.ensure({minX:v.x-9,minY:v.y-9,maxX:v.x+9,maxY:v.y+9});w.time=18-v.phase;
@@ -187,7 +195,7 @@ test('a normal travelling animal brakes before entering the hot bank',()=>{
 
 test('higher resolution mountains retain logical size and register fire only to molten source pixels',async()=>{
   const {default:sharp}=await import('sharp');
-  const atlas:AtlasManifest=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+  const atlas = await volcanicAtlas();
   const raw=await sharp('public/assets/jungle.png').ensureAlpha().raw().toBuffer();
   assert.ok(atlas.width*atlas.height*4<=64*1048576);
   for(let form=0;form<4;form++){
@@ -208,7 +216,7 @@ test('higher resolution mountains retain logical size and register fire only to 
 });
 
 test('ground and slope lava pixels travel, emit smoke and freeze with presentation time',async()=>{
-  const atlas:AtlasManifest=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+  const atlas = await volcanicAtlas();
   const world=new InfiniteWorld(seed),view={width:1200,height:850,pixelRatio:1,zoom:1,grid:false,cameraX:v.x,cameraY:v.y-.75};
   world.ensure({minX:v.x-8,minY:v.y-8,maxX:v.x+8,maxY:v.y+8});
   const saved=jungleAgents.encode(world.agents);
@@ -260,4 +268,25 @@ test('a populated volcano produces roughly one real lava ignition every 10–20 
   assert.ok(times.length>=6&&times.length<=10,`ignitions in 120 seconds: ${times}`);
   const mean=(times.at(-1)!-times[0]!)/(times.length-1);
   assert.ok(mean>=10&&mean<=20,`mean interval ${mean}`);
+});
+
+test('quiet visits keep the mountain, reveal only requested eruptions and suppress burning', async () => {
+  const world = new InfiniteWorld(seed);
+  const quiet = new QuietVisit();
+  const view = { cameraX: v.x, cameraY: v.y, grid: false, zoom: .85, width: 900, height: 650, pixelRatio: 1, quiet };
+  const atlas = await volcanicAtlas();
+  world.volcanoes = [v];
+  const animal = trapped();
+  animal.phase = 'burn';
+  world.agents = [animal];
+  const ids = () => composeInfinite(world, atlas, view).commands.map(c => c.id);
+  const resting = ids();
+  assert.ok(resting.includes(v.id));
+  assert.ok(!resting.some(id => id.includes(':flow:') || id.includes(':fire:')));
+  quiet.invite(v);
+  const active = ids();
+  assert.ok(active.some(id => id.includes(':flow:')));
+  assert.ok(!active.some(id => id.includes(':fire:')));
+  quiet.leave();
+  assert.deepEqual(ids(), resting);
 });

@@ -89,13 +89,17 @@ The legacy `audio:preview` command exports isolated voices and a constructed cho
 
 See [configuration](CONFIGURATION.md) and [the central defaults](../src/config.ts) for per-voice controls. The low warble remains disabled.
 
+## Regional spacing
+
+[Habitat fields](REGIONAL-VARIETY.md) lengthen group rests under cover and allow occasional dense choruses and louder insects on open wetlands. On the shore, a single synthesized gull voice shared by several nearby birds used to repeat in quick succession. A 22–44 second shared rest in the spatial planner lets other birds fill that space or the water play alone. This clock survives changes to the nearest caller list. See [the long travel review](JOURNEY.md).
+
 ## Recorded elephant trumpet
 
 Nearby elephant agents occasionally emit the [CC0 “Elephant voice - trumpeting” recording by தகவலுழவன்](https://commons.wikimedia.org/wiki/File:Elephant_voice_-_trumpeting.ogg), dated 1 February 2011. Source OGG, exact source revision, license links, conversion command and source/derived SHA-256 hashes live in [`assets/source/audio/provenance.json`](../assets/source/audio/provenance.json). The unmodified OGG is retained alongside it. The shipped mono 24 kHz PCM16 WAV has short endpoint fades and half source amplitude; attribution travels with `dist/assets/`. The build verifies both hashes. The later CC0 tiger recording is documented in [megafauna](MEGAFAUNA.md).
 
 `decodePcmWav()` is a small DOM-free decoder for retained PCM16 files. The application injects the decoded recording into `WebAudioSink`; the reusable audio library does not fetch jungle assets. Missing required elephant or tiger recordings fail visibly at startup. `npm run audio:preview` uses the same WAV, tuning and planner as the browser.
 
-Each nearby elephant owns an audio-only ID-seeded caller with an 18–42-second minimum-base spacing (lengthened by rain/dusk), slight rate variation and distance attenuation. Calls belong to the wildlife slider and share the existing voice/history caps. There is no distant elephant chorus, and snakes make no footstep sounds. Muting, pausing, hiding or suspending the audio context does not queue calls for later playback.
+The spatial mix shares the current trumpet rest across the herd. New arrivals cannot immediately replay the same recording. Each nearby elephant owns an audio-only ID-seeded caller with an 18–42-second minimum-base spacing (lengthened by rain/dusk), slight rate variation and distance attenuation. Calls belong to the wildlife slider and share the existing voice/history caps. There is no distant elephant chorus, and snakes make no footstep sounds. Muting, pausing, hiding or suspending the audio context does not queue calls for later playback.
 
 `CONFIG.audio.sounds.elephant` controls enabled/gain/speed/intervalScale. Its duration/pitch/rhythm/texture fields document the source and do not resynthesize or time-stretch a recording; edit/reconvert the retained recording to change those characteristics. Original synthetic voices continue honoring their synthesis controls.
 

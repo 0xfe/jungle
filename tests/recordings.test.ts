@@ -1,3 +1,4 @@
+/** Recording integrity, local calls and shared herd pauses. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -35,4 +36,20 @@ test('elephant calls follow nearby elephants, remain infrequent and honor wildli
   for(let i=0;i<1000;i++)assert.equal(planner.update(nearby,.1,{...CONFIG.audio.levels,wildlife:0}).events.length,0);
   const disabled=new Soundscape({...CONFIG.audio,chorus:false,sounds:{...CONFIG.audio.sounds,elephant:{...CONFIG.audio.sounds.elephant,enabled:false}}});
   for(let i=0;i<1000;i++)assert.equal(disabled.update(nearby,.1).events.filter(e=>e.kind==='elephant').length,0);
+});
+
+test('a herd shares the trumpet interval as callers enter and leave the mix', () => {
+  const planner = new Soundscape({ ...CONFIG.audio, chorus: false });
+  const calls: number[] = [];
+  for (let tick = 0; tick < 1200; tick++) {
+    const emitters = Array.from({ length: 5 }, (_, i) => ({
+      id: 'herd-' + (i + Math.floor(tick / 60)), x: i / 5, y: 0, phase: 0, speed: 0,
+      call: 'elephant' as const, bird: false,
+    }));
+    const frame = planner.update({ x: 0, y: 0, canopy: 0, water: 0, rain: 0, night: 0,
+      spatial: { time: tick / 10, sources: [] }, emitters }, .1, CONFIG.audio.levels);
+    for (const event of frame.events) if (event.kind === 'elephant') calls.push(tick);
+  }
+  assert.ok(calls.length >= 2);
+  assert.ok(calls.slice(1).every((tick, i) => tick - calls[i]! >= 180));
 });

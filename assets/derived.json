@@ -1,7 +1,7 @@
 {
   "pipeline": 7,
   "manifestArchive": "9c30c7877a20564535c54892823859ddf688b100c024580c88bcc0ee290c4999",
-  "fingerprint": "72f99dc5d6b72d63cd8a4096567c1d32ae77c8f23fc3dc64b81c31911a2c03f1",
+  "fingerprint": "a2e42bf15cc62d14ffa6d39dfa855c3383a0f70efe3361b933b16a7cf7be0a44",
   "sources": {
     "src/jungle/volcano-animation.ts": "425939731d0fe6b45b8a116c25a417b29f91c37c2aeecca764a1f821ec7a8ef8",
     "scripts/art/volcanoes.ts": "6a3ce27ab7fb2ea7135e2c326e5c9a99d4a5a74528929d94992f8402cc22f03f",
@@ -21,7 +21,7 @@
     "assets/accents-prompts.json": "f277d1721817daa0f83a8e28993ff173194c916698009208fad0e55410f106b9",
     "scripts/art/zebra-model.ts": "57daa8e61c76ee4358d95ba48e1c5b9f431d548e080d4aa6ad82f53510f3a471",
     "scripts/art/black-bear-model.ts": "4400ed088eaefdb701278f0976465c29bf3de93ffa2164f7903d645715616649",
-    "src/jungle/regions.ts": "d3ebc07076471f8cd70c3598e7ba4fa6b42a8b9964accf9f35ec5fef89112ce1",
+    "src/jungle/regions.ts": "82524c80d751bd4acf54488fc194e41a9431c1d48bbbe796d66817555c5ad98a",
     "assets/source/landscape-color-groves.png": "688147a735c7875eaebd62336f18ca69e3857985d33d9777247746f00870508b",
     "assets/source/landscape-color-ground.png": "49274d1bc553ff3e485f6594fcdaf46eb71bb68014d3793bba3206f28adfb48e",
     "assets/variety-prompts.json": "8daa0a2a288b85c01fa183e0c66ec179796c7a8161b280464fea8d6888e41f89",

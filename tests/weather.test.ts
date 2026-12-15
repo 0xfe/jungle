@@ -1,6 +1,7 @@
 /** Deterministic climate, history, playback cadence and water-contact checks without the atlas. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CONFIG, validateConfig } from '../src/config';
 import { FixedClock, project } from '../src/iso/math';
 import type { DrawCommand } from '../src/iso/render';
 import { forestCrowns } from '../src/jungle/forest-light';
@@ -9,7 +10,7 @@ import { impactHistorySize, weatherImpacts } from '../src/jungle/impacts';
 import { InfiniteWorld } from '../src/jungle/infinite';
 import type { AtlasManifest } from '../src/jungle/scene';
 import { TerrainKind } from '../src/jungle/terrain';
-import { sampleWeather } from '../src/jungle/weather';
+import { Climate, sampleWeather } from '../src/jungle/weather';
 import { drawWeather } from '../src/jungle/weather-scene';
 
 const bend = { minX: -106, minY: 75, maxX: -94, maxY: 87 };
@@ -20,6 +21,86 @@ function review() {
   world.climate.review();
   return world;
 }
+
+test('automatic weather varies by seed and interval, with continuous light and recovery on a ten-minute seek', () => {
+  function sample(seed: number) {
+    const climate = new Climate();
+    climate.automate(seed, 0);
+    const timeline = Array.from({ length: 601 }, (_, t) => climate.at(t));
+    for (let t = 600; t > 0; t--) {
+      const a = timeline[t]!, b = timeline[t - 1]!;
+      assert.deepEqual(climate.at(t), a, 'seeking backwards must reconstruct the same frame');
+      for (const channel of ['rain', 'wetness', 'dusk', 'light'] as const) {
+        assert.ok(Math.abs(a[channel] - b[channel]) <= .13, channel + ' at ' + t);
+      }
+    }
+    assert.ok(timeline.some(s => s.rain === 1 && s.wetness === 1));
+    assert.ok(timeline.some(s => s.rain === 0 && s.wetness > .5));
+    assert.ok(timeline.some(s => s.dusk === 1));
+    const starts = timeline.flatMap((s, t) => s.target !== 'sun' && timeline[t - 1]?.target === 'sun' ? [t] : []);
+    assert.equal(starts.length, 3);
+    assert.notEqual(starts[2]! - starts[0]!, 2 * CONFIG.weather.episodeSeconds);
+    return starts;
+  }
+  assert.deepEqual(sample(0), sample(0));
+  assert.notDeepEqual(sample(0), sample(2718));
+  const stopped = new Climate();
+  stopped.automate(0, 0);
+  stopped.select('sun', 1);
+  for (let t = 1; t <= 600; t++) assert.equal(stopped.release(t), undefined, 'no cancelled branch drips');
+  const config = structuredClone(CONFIG);
+  config.weather.episodeSeconds = 60;
+  assert.throws(() => validateConfig(config), /automatic weather/);
+});
+
+test('manual overrides stop future changes and preserve past contacts across automatic resume and restore', () => {
+  const world = new InfiniteWorld(0);
+  const climate = world.climate;
+  assert.equal(climate.automatic, false);
+  climate.automate(world.seed, 0);
+  world.ensure(bend);
+  // Seek into a rising shower without stepping through minutes of unrelated wildlife.
+  let t = 0;
+  while (t < 600 && climate.at(t).rain < .65) t++;
+  const before = climate.at(t);
+  assert.ok(before.rain > 0 && before.rain < 1);
+  const elapsed = () => weatherImpacts(world, t).filter(h => h.time < t);
+  const hits = elapsed();
+  assert.ok(hits.length);
+  climate.select('dusk', t);
+  assert.equal(climate.automatic, false);
+  assert.deepEqual(climate.at(t), { ...before, target: 'dusk' });
+  assert.deepEqual(elapsed(), hits);
+  assert.equal(climate.at(t + 600).dusk, 1);
+  const interrupted = climate.at(t + 1);
+  climate.automate(world.seed, t + 1);
+  assert.deepEqual(climate.at(t + 1), { ...interrupted, target: 'sun' });
+  world.time = t + 1;
+  const restored = InfiniteWorld.restore(world.checkpoint());
+  assert.equal(restored.climate.automatic, true);
+  for (const dt of [-2, 0, 1, 100, 154, 300, 7200]) {
+    assert.deepEqual(restored.climate.at(t + dt), climate.at(t + dt));
+    assert.equal(restored.climate.release(t + dt), climate.release(t + dt));
+  }
+  restored.weather = 'rain';
+  assert.equal(restored.climate.automatic, false);
+  assert.equal(restored.climate.at(t + 7200).rain, 1);
+});
+
+test('manual weather keeps its old binary layout and older schemas reject automatic tags', () => {
+  const world = review();
+  const bytes = world.checkpoint();
+  for (const schema of [30, 31]) {
+    bytes[4] = schema;
+    const copy = InfiniteWorld.restore(bytes);
+    assert.equal(copy.climate.automatic, false);
+    assert.deepEqual(copy.climate.at(15), world.climate.at(15));
+  }
+  world.climate.automate(world.seed, 0);
+  const automatic = world.checkpoint();
+  automatic[4] = 31;
+  assert.throws(() => InfiniteWorld.restore(automatic), /Invalid weather change/);
+});
 
 test('weather is continuous across signed coordinates and agrees after opposite load orders', () => {
   const a = review(), b = review();

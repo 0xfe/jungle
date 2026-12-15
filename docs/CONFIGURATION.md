@@ -4,13 +4,13 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 
 | Group | What to change |
 | --- | --- |
-| `weather` | Seconds to fade between weather choices, dry the canopy and sample rain contacts in each 2 × 2 tile cell. See [weather timing](WEATHER.md). |
-| `startup` | Randomize seed on browser load, deterministic fallback seed, preset, weather, pause/reduced-motion handling, initial menu visibility and regrowth seed increment |
-| `camera` | Initial/min/max zoom, zoom steps, automatic drift and its idle resume delay, keyboard speeds, easing and grid overlay |
+| `weather` | Manual and automatic fades, episode length, drying time and rain contact timing per 2 × 2 tile cell. See [weather timing](WEATHER.md). |
+| `startup` | Randomize seed on browser load, deterministic fallback seed, preset, weather, pause/reduced-motion handling, quiet visits, initial menu visibility and regrowth seed increment |
+| `camera` | Initial/min/max zoom, zoom steps, opening hold, automatic drift, idle resume delay, direct visit radius, keyboard speeds, easing and grid overlay |
 | `world.settings` / `limits` | Landscape/animal slider defaults and maximum values |
-| `world.opening` | Sparse-start plant/animal fractions and transition radii |
+| `world.opening` | Scouting radius and candidate limit, density fractions and transition radii |
 | `world.rivers` | Pond spacing, channel half-width and downstream speed; water zero disables the network |
-| `world.regions` | Recurring regional wavelength, open-canopy fraction and wet-region water depth |
+| `world.regions` | Recurring regional wavelength, open-canopy fraction, wet-region water depth, bird rest scales and wetland insects |
 | `world.birds` | Canopy crossing chance, search radius, territory margin, toucan landing and minimum perch rest in seconds |
 | `world.deer` | Chance of investigating a bank and maximum depth at the forehoof. See [animal contacts](CONTACTS.md). |
 | `audio.contacts` | Wildlife contact gains, ranges as fractions of the listening radius and the audible fraction of dry steps |
@@ -20,7 +20,13 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 | `interface` | Menu idle timeout, slider debounce and statistics update/sample intervals |
 | `audio` | Desktop/mobile initial enabled states, mix levels, proximity, polyphony, call timing/pitch ranges, fades, PCM rate/seed and individual sounds |
 
-A URL seed/position override still takes precedence, and `?renderer=canvas` can force Canvas. Sliders and keyboard controls override defaults for the current page only. Resetting world settings restores `CONFIG.world.settings`. Home restores configured zoom/drift at the seeded opening. `camera.driftResumeSeconds` defaults to 3: navigation delays drift without overriding P or Pause. Pinch zoom shares the same zoom bounds as buttons and the wheel. The config is build-time source, not a live settings store.
+A URL seed/position override still takes precedence, and `?renderer=canvas` can force Canvas. Sliders and keyboard controls override defaults for the current page only. Resetting world settings restores `CONFIG.world.settings`. Home restores the requested coordinates and zoom, or the chosen opening and default zoom. Reduced motion keeps automatic travel off on Home. `camera.driftResumeSeconds` defaults to 3: navigation delays drift without overriding P or Pause. Pinch zoom shares the same zoom bounds as buttons and the wheel. The config is build-time source, not a live settings store.
+
+The [opening search](JOURNEY.md) checks at most `(2 × searchRadius)²` chunks and inspects `searchLimit` plant layouts. The defaults are 3 and 3. Either can be zero to use the original landmark. `camera.openingSeconds` is 24 seconds of simulation. `camera.driftSpeed` is 8 CSS pixels per second. Manual navigation remains available during a hold.
+
+`startup.quietVisit` defaults to false. `?quiet=1` requests a quiet visit from the first frame. `?quiet=0` explicitly disables it. **Q** changes the preference for this page. A requested spacecraft or volcano is visible until Home, another visit or travel beyond `camera.visitRadius` (8 tiles). The simulation, generation sliders and local sanctuary music are unchanged.
+
+`audio.flock.gullRestSeconds` sets the minimum interval across all shoreline callers sharing the gull sound. The mixer draws a pause between that value and twice that value. Zero disables this additional rest.
 
 The loaded scene waits for the centered Play button before motion or audio begins. Play explicitly resumes animation even when startup pause or reduced motion selected an initially paused scene; reduced motion still disables initial camera drift and CSS animations. Audio defaults to enabled on desktop and mobile, and starts from this gesture.
 

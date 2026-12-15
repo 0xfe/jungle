@@ -1,5 +1,7 @@
 /** Translate wildlife, habitat and the local weather field into a listener scene. */
 import { VolcanicWildlifeAgent } from './agents/volcanic-wildlife';
+import type { QuietVisit } from './visit';
+import { habitatSound } from './community';
 import { LEAF_TIP, sampleStream, streamBoughs } from './stream-study';
 import { sampleWeather, windResponse } from './weather';
 import { weatherImpacts } from './impacts';
@@ -14,7 +16,7 @@ import { InfiniteWorld } from './infinite';
 import { TerrainKind } from './terrain';
 const calls:Readonly<Record<string,BirdKind|'elephant'|'tiger'>>={tiger:'tiger',elephant:'elephant',toucan:'bird',macaw:'chatter',parakeet:'trill',kingfisher:'bird',seagull:'gull'};
 /** Scene adapter: isometric x-y determines stereo pan in the reusable planner. */
-export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,spatial=true):SoundScene{
+export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,spatial=true,quiet?:QuietVisit):SoundScene{
  let water=0,trees=0,total=0;const emitters:SoundEmitter[]=[];
  const crowns: CanopySource[] = [];
  const reeds: Vec2[] = [];
@@ -30,6 +32,7 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
   if(record instanceof VolcanicWildlifeAgent&&record.phase!=='alive')continue;
   const a=record instanceof VolcanicWildlifeAgent?record.animal:record;
   if(a instanceof SpacecraftAgent){
+   if (quiet && quiet.invited !== a.id) continue;
    if(a.state==='approach'||a.state==='depart'){
     const p=a.presentation(1);
     emitters.push({id:a.id,x:p.x,y:p.y,speed:0,phase:0,bird:false,loop:'hover',intensity:Math.min(1,p.altitude/20)*Math.max(0,1-p.altitude/420)});
@@ -53,6 +56,7 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
       if (world.time >= hit.time && world.time - hit.time <= .25) contacts.push(hit);
     }
   }
+  if (quiet && (a.kind === 'tiger' || a.kind === 'elephant')) continue;
   if(a.kind==='tiger'&&a.state!=='roar')continue;
   if(a.kind==='hippo'&&world.tileAt(a.x,a.y)?.materialAt(a.x,a.y)!>=TerrainKind.Shallow)continue;
   const bird=['toucan','macaw','parakeet','kingfisher','seagull'].includes(a.kind);
@@ -69,7 +73,8 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
  if (study) scene.study = { ...sampleStream(world, x, y, world.time), time: world.time };
  if (spatial) {
    for (const emitter of emitters) if (!emitter.loop) emitter.cover = foliageCover(scene, emitter, crowns);
-   scene.spatial = { time: world.time, sources: riverSources(world, scene, crowns) };
+   scene.spatial = { time: world.time, sources: riverSources(world, scene, crowns),
+     ...habitatSound(x, y, world.seed, world.settings.water, scene.canopy) };
    if (study) for (const bough of streamBoughs(world)) crowns.push({ ...bough.root, height: -LEAF_TIP.y });
    const rustle = canopyRustle(world, scene, crowns, reeds);
    const local = {

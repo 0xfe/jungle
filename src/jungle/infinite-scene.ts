@@ -1,4 +1,5 @@
 /** Project active terrain, grounded sprites and atmosphere into an ordered frame. */
+import type { QuietVisit } from './visit';
 import { crownLean, crownScaleY, drawForestLight, footContact, forestCrowns, inShade } from './forest-light';
 import { drawToucanPerches } from './toucan-perch';
 import { ToucanAgent } from './agents/wildlife';
@@ -42,7 +43,7 @@ import { InfiniteWorld, type WorldBounds } from './infinite';
 import { TerrainTile, TerrainKind, coordinateHash } from './terrain';
 import { ECO_SPECS, ecoDirection } from './ecology';
 import { TILE } from './world';
-export interface InfiniteView { width: number; height: number; pixelRatio: number; zoom: number; grid: boolean; cameraX: number; cameraY: number }
+export interface InfiniteView { quiet?: QuietVisit; width: number; height: number; pixelRatio: number; zoom: number; grid: boolean; cameraX: number; cameraY: number }
 /** Relative projection keeps GPU coordinates small far from the origin. */
 export function cameraScale(view: InfiniteView): number { return Math.max(view.pixelRatio * view.zoom * .9, view.width / 2400, view.height / 1500); }
 export function cameraBounds(view: InfiniteView): WorldBounds {
@@ -231,8 +232,10 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
   if (study) composeStream(forest);
   drawWeather(forest, study, windDetail);
   composeZen(world,atlas,commands,screen,scale,view.width,view.height,alpha);
-  composeVolcanoes(world,atlas,commands,screen,sprite,time,scale,view.width,view.height,alpha);
+  composeVolcanoes(world,atlas,commands,screen,sprite,time,scale,view.width,view.height,alpha,view.quiet);
   for (const record of world.agents) {
+    if (record instanceof SpacecraftAgent && view.quiet && view.quiet.invited !== record.id) continue;
+    if (record instanceof VolcanicWildlifeAgent && view.quiet && record.phase === 'burn') continue;
     if(record instanceof SpacecraftAgent){burning=undefined;composeSpacecraft(record,sprite,alpha,time,atlas.spacecraftParts);
       const p=record.presentation(alpha),center=screen(p.x,p.y,world.heightAt(p.x,p.y)+p.altitude);
       if(center.x>-110*scale&&center.x<view.width+110*scale&&center.y>-90*scale&&center.y<view.height+90*scale)

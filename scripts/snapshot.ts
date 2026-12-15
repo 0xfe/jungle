@@ -1,3 +1,5 @@
+/** Static renderer regression samples, wildlife portraits and the playable opening. */
+import { openingView } from '../src/jungle/opening';
 import sharp from 'sharp';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { MemoryRenderer } from '../src/iso/render';
@@ -58,7 +60,8 @@ console.log('Wildlife habitat scenes → artifacts/wildlife-*.png');
 
 // Same seed and scale: inspect the quiet opening and the mature forest beyond it.
 for(const [name,distance] of [['opening',0],['interior',64]] as const){
- const world=new InfiniteWorld(),start=world.landmark(TerrainKind.Forest,world.origin.x+distance,world.origin.y);
+ const world = new InfiniteWorld();
+ const start = distance ? world.landmark(TerrainKind.Forest, world.origin.x + distance, world.origin.y) : openingView(world);
  const view={width:1000,height:650,pixelRatio:1,zoom:1,grid:false,cameraX:start.x,cameraY:start.y};
  world.ensure(cameraBounds(view));const frame=composeInfinite(world,manifest,view,1);renderer.render(frame);
  await sharp(renderer.pixels.data,{raw:{width:view.width,height:view.height,channels:4}}).png().toFile(`artifacts/journey-${name}.png`);

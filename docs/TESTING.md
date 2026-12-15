@@ -10,12 +10,14 @@ npm run test:focus -- audio
 npm run test:focus -- depth
 npm run test:focus -- weather
 npm run test:focus -- contacts
+npm run test:focus -- journey
 npm run test:fast
 npm run test:watch -- audio
 npm run test:watch -- tests/core.test.ts tests/agents.test.ts
 ```
 
 - **audio** covers synthesis, playback, configuration, recordings, stream sound and `tests/soundscape*.test.ts`.
+- **journey** covers opening searches, quiet visits, navigation, regional groups, signed boundaries and weather without the atlas. Run `npm run test:focus -- tests/volcanoes.test.ts --test-name-pattern="quiet visits"` for the dormant volcano rendering check with prepared assets. [Journey review](JOURNEY.md) has the slower film and 20-minute simulation commands.
 - **contacts** covers toucan landings, deer visits, replay, sound and shoreline clipping without an atlas. For the four [wildlife scenes](CONTACTS.md), run `npm run contacts:preview -- --quick` with a prepared atlas.
 - **weather** checks wind, rain, contacts, replay and audio without an atlas. Use `npm run weather:preview -- --quick` for the [fixed shower](WEATHER.md) before rendering a full film.
 - **depth** covers canopy placement, lighting, water, twig occlusion and the Canvas tint path. Run `npm run assets` once for the real atlas. During artwork edits, use `npm run depth:preview -- --quick` for [two fixed views](DEPTH.md).
@@ -33,6 +35,8 @@ npm run test:focus -- \
 The atlas fingerprint excludes movement and agent serialization files. Changing those alone leaves the verified bake intact. When a rig starts sharing a new runtime pose file, include it in `scripts/prepare-assets.ts` so edits invalidate the cache.
 
 On the M1 development Mac, the headless suite took 205 seconds. One exhaustive rig test took 194 seconds, overlapping other files. The focused audio group ran in 0.6 seconds and the fast group in 2.4 seconds before the M2 additions. Timings depend on the machine and concurrent work.
+
+For M6, the 26 journey checks took 0.94 s. The combined audio and journey selection took 1.38 s for 60 tests. The 325-test run before the two final sound regressions took 253 s. Run the long replays in the background after tuning. Run timing comparisons separately from atlas work and full tests. The volcano suite parses the shared manifest lazily once per process.
 
 ## When to widen the checks
 

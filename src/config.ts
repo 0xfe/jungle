@@ -19,6 +19,8 @@ export const CONFIG = {
     habitat: 'rainforest' as Habitat,
     /** Initial weather: sun, rain or dusk. */
     weather: 'sun' as Weather,
+    /** Suppress uninvited spacecraft, eruptions, burning, roars and trumpets. */
+    quietVisit: false,
     /** Start with animation paused. */
     paused: false,
     /** Also pause initially when the OS requests reduced motion. */
@@ -39,6 +41,10 @@ export const CONFIG = {
   weather: {
     /** Seconds to change direct light and open rain after manual selection. */
     fadeSeconds: 2,
+    /** Seconds per automatic shower or dusk, including daylight on either side. */
+    episodeSeconds: 210,
+    /** Seconds for automatic rain to arrive or clear. Dusk and dawn take twice as long. */
+    automaticFadeSeconds: 12,
     /** Seconds for water to drain from the canopy after rain. */
     drySeconds: 18,
     /** Candidate contact interval per 2 × 2 tile cell in rain, in seconds. */
@@ -60,7 +66,11 @@ export const CONFIG = {
     /** Zoom change per mouse-wheel event. */
     wheelZoomStep: .05,
     /** Horizontal automatic travel in CSS pixels/second. */
-    driftSpeed: 20,
+    driftSpeed: 8,
+    /** Seconds of simulation to stay still on arrival and Home. */
+    openingSeconds: 24,
+    /** Tiles before leaving a deliberately selected quiet-mode encounter. */
+    visitRadius: 8,
     /** Normal keyboard travel in CSS pixels/second. */
     moveSpeed: 240,
     /** Shift-key travel in CSS pixels/second. */
@@ -97,6 +107,10 @@ export const CONFIG = {
       landscape: 1,
     },
     opening: {
+      /** Scout this many chunks on each side of the junction nearest the origin. */
+      searchRadius: 3,
+      /** Maximum number of shortlisted chunks to inspect for actual tree supports. */
+      searchLimit: 3,
       /** Radius in tiles that retains the sparsest density. */
       innerRadius: 3,
       /** Radius in tiles where full density is reached; must exceed innerRadius. */
@@ -152,6 +166,11 @@ export const CONFIG = {
       openCanopy: .32,
       /** Extra lake-field depth in wet regions, scaled by the water setting. */
       wetDepth: .24,
+      /** Multipliers on the time between bird phrases in quiet woods and busy stands. */
+      groveGap: 1.5,
+      chorusGap: .56,
+      /** Daytime insect bed in open wetlands as a fraction of the dusk level. */
+      wetlandInsects: .16,
     },
     patches: {
       /** Compound 16-tile landscape arrangements with overlapping porous borders. */
@@ -318,7 +337,11 @@ export const CONFIG = {
     /** Linear sound levels and the range of quiet intervals in seconds in the stream study. */
     study: { streamGain: .21, gustGain: .38, dripGain: .34, quietMinSeconds: 5, quietMaxSeconds: 12 },
     /** Seconds between phrases, probability of an answer, cooldown lifetime, caller cap and lead level. */
-    flock: { quietMinSeconds: 6, quietMaxSeconds: 9.5, replyChance: .34, historySeconds: 16, maxHistory: 64, leadGain: .85 },
+    flock: {
+      quietMinSeconds: 6, quietMaxSeconds: 9.5, replyChance: .34, historySeconds: 16, maxHistory: 64, leadGain: .85,
+      /** All gulls share one take. Wait this many seconds to twice as long before replaying it. */
+      gullRestSeconds: 22,
+    },
     /** Linear levels at the reference environment slider position, and segment handoff time in seconds. */
     spatial: { forestGain: .16, currentGain: .24, pondGain: .16, duskGain: 2.3, referenceVolume: .05, handoff: .25,
       /** Scale the M1 gust against the recorded ambient bed. */
@@ -416,6 +439,9 @@ export function validateConfig(c:typeof CONFIG=CONFIG):void {
   require(c.camera.minZoom>0&&c.camera.minZoom<=c.camera.zoom&&c.camera.zoom<=c.camera.maxZoom,'camera zoom must fit minZoom/maxZoom');
   require(c.weather.fadeSeconds > 0 && c.weather.drySeconds > c.weather.fadeSeconds && c.weather.contactSeconds >= .5,
     'weather needs a positive fade, longer drying and at most two contacts per cell per second');
+  require(c.weather.automaticFadeSeconds > 0 &&
+    c.weather.episodeSeconds * .22 > Math.max(2 * c.weather.automaticFadeSeconds, c.weather.drySeconds + c.weather.automaticFadeSeconds),
+    'automatic weather needs time to settle and dry between episodes');
   require(c.streamStudy.zoom>=c.camera.minZoom&&c.streamStudy.zoom<=c.camera.maxZoom,'study zoom must fit the camera range');
   require(c.streamStudy.gustInterval>=10&&c.streamStudy.dripInterval>=5,'stream study intervals must leave time for events to settle');
   require(c.audio.study.quietMinSeconds>0&&c.audio.study.quietMaxSeconds>=c.audio.study.quietMinSeconds,'study pauses must be positive and ordered');
@@ -424,10 +450,16 @@ export function validateConfig(c:typeof CONFIG=CONFIG):void {
     'invalid flock pauses or reply probability');
   require(Number.isInteger(flock.maxHistory) && flock.maxHistory > 0 && flock.historySeconds > 0, 'invalid caller history');
   require(spatial.referenceVolume > 0 && spatial.handoff > 0, 'invalid spatial mix reference or fade');
+  require(Number.isInteger(c.world.opening.searchRadius) && Number.isInteger(c.world.opening.searchLimit),
+    'opening search needs whole chunks and candidate counts');
+  require(c.camera.visitRadius > 0, 'direct visits need a positive radius');
   require(c.world.opening.outerRadius>c.world.opening.innerRadius,'opening.outerRadius must exceed innerRadius');
   require(c.world.rivers.spacing>=20&&c.world.rivers.width>=.6&&c.world.rivers.width<=2&&c.world.rivers.speed>0,'rivers need spacing >=20, width 0.6–2 and positive flow');
   require(c.world.opening.plants<=1&&c.world.opening.animals<=1,'opening density fractions must be <=1');
   require(c.world.regions.scale>0&&c.world.regions.openCanopy<=1&&c.world.population.bearFamilyChance<=1,'regions need a positive scale and canopy/family fractions <=1');
+  const { groveGap, chorusGap, wetlandInsects } = c.world.regions;
+  require(chorusGap > 0 && groveGap >= chorusGap && wetlandInsects <= 1,
+    'regional pauses must be positive and ordered with daytime insects at or below dusk level');
   require(c.world.patches.clearingScale>0&&c.world.patches.clearingAmount<=1&&c.world.patches.windPeriod>0,'patches need positive clearingScale/windPeriod and clearingAmount <=1');
   require(c.world.patches.rustleCoverage<=1,'patch rustleCoverage must be <=1');
   require(c.world.patches.flowerWindPeriod>0,'flowerWindPeriod must be positive');

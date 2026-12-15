@@ -30,6 +30,8 @@
       <aside id="settings" data-ui class="help-panel settings-panel" hidden aria-labelledby="settings-title">
         <div class="panel-heading"><p class="eyebrow">MAKE THIS WORLD YOURS</p><button id="close-settings" aria-label="Close settings">×</button></div>
         <h2 id="settings-title">A living balance.</h2>
+        <button type="button" class="panel-button" data-command="q"><span>Quiet visit</span></button>
+        <p class="settings-note">Keep birds and water. Hide surprise spacecraft, eruptions and burning animals, and silence roars and trumpets. You can still visit a volcano or call a ship.</p>
         <p class="settings-note">The forest grows denser farther from your starting clearing. Changes regrow the landscape around you. Jungle fills the space between clearings and water. Landscape sliders set relative abundance; actual coverage varies by region.</p>
         <div id="world-sliders"></div>
         <button id="reset-settings" class="panel-button">Restore jungle defaults</button>
@@ -51,20 +53,26 @@
       <aside id="help" data-ui class="help-panel" hidden aria-labelledby="help-title">
         <div class="panel-heading"><p class="eyebrow">YOUR FIELD GUIDE</p><button id="close-help" aria-label="Close field guide">×</button></div>
         <h2 id="help-title">A few ways to wander.</h2>
+        <p class="guide-note">The camera rests before drifting. Press P to stay put. Weather changes over minutes. T holds a choice until Shift + T restores automatic changes.</p>
+        <p class="guide-note">Press Q for a quiet visit. It hides surprise spacecraft, eruptions and burning animals and silences roars and trumpets. V and U still let you visit a volcano or spacecraft.</p>
         <details id="keyboard-commands" class="keyboard-guide"><summary>Keyboard commands</summary>
         <div class="shortcuts">
           <button type="button" data-command="enter"><span>Show / hide menu</span><kbd>Enter / Return</kbd></button>
           <div class="command-options"><span>Move the view<small>Arrows / WASD</small></span><div><button type="button" data-command="arrowup" aria-label="Move up">↑</button><button type="button" data-command="arrowdown" aria-label="Move down">↓</button><button type="button" data-command="arrowleft" aria-label="Move left">←</button><button type="button" data-command="arrowright" aria-label="Move right">→</button></div></div>
+          <button type="button" data-command="home"><span>Return to the opening</span><kbd>Home / 0</kbd></button>
+          <button type="button" data-command="q"><span>Quiet visit</span><kbd>Q</kbd></button>
           <button type="button" data-command="r"><span>Regrow the world</span><kbd>R</kbd></button>
           <button type="button" data-command="n"><span>Visit another landscape</span><kbd>N</kbd></button>
           <button type="button" data-command="v"><span>Visit an active volcano</span><kbd>V</kbd></button>
+          <button type="button" data-command="u"><span>Visit a spacecraft clearing</span><kbd>U</kbd></button>
           <button type="button" data-command="shift+u"><span>Call next spacecraft</span><kbd>Shift + U</kbd></button>
           <button type="button" data-command="shift+z"><span>Visit a zen pagoda</span><kbd>Shift + Z</kbd></button>
           <button type="button" data-command="o"><span>World and sound settings</span><kbd>O</kbd></button>
           <div class="command-options"><span>Travel faster<small>Shift + arrows</small></span><div><button type="button" data-command="fast-arrowup" aria-label="Travel up faster">↑</button><button type="button" data-command="fast-arrowdown" aria-label="Travel down faster">↓</button><button type="button" data-command="fast-arrowleft" aria-label="Travel left faster">←</button><button type="button" data-command="fast-arrowright" aria-label="Travel right faster">→</button></div></div>
-          <button type="button" data-command="t"><span>Change the weather</span><kbd>T</kbd></button>
+          <button type="button" data-command="t"><span>Choose rain, dusk or sun</span><kbd>T</kbd></button>
+          <button type="button" data-command="shift+t"><span>Restore automatic weather</span><kbd>Shift + T</kbd></button>
           <button type="button" data-command=" "><span>Pause / resume</span><kbd>Space</kbd></button>
-          <button type="button" data-command="p"><span>Camera drift</span><kbd>P</kbd></button>
+          <button type="button" data-command="p"><span id="travel-state">Camera drift</span><kbd>P</kbd></button>
           <div class="command-options"><span>Zoom in / out<small>+ / −</small></span><div><button type="button" data-command="+" aria-label="Zoom in from guide">+</button><button type="button" data-command="-" aria-label="Zoom out from guide">−</button></div></div>
           <button type="button" data-command="escape"><span>Close this guide</span><kbd>? / Esc</kbd></button>
         </div></details>

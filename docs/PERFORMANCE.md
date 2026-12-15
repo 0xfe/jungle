@@ -2,6 +2,27 @@
 
 The browser now streams a world instead of drawing a fixed 16-tile island. Performance is bounded by the active viewport and cache policies, not distance traveled. See [streaming](STREAMING.md) for exact counter/memory semantics.
 
+## M6 opening and travel
+
+[Review and reproduction](JOURNEY.md) · [M1 study](STREAM-STUDY.md) · [Regional samples](REGIONAL-VARIETY.md)
+
+Matched M1 (`5c0430f`) and M6 runs on macOS arm64, Node 26.13. These are milliseconds of CPU work. They include streaming, a 1/60 s simulation step, full detail composition at alpha 0.5 and `writeQuads`. They exclude rasterization, audio and display. Use seed 2718 at 960 × 540 and pixel ratio 1. Discard 120 warmup frames and measure the next 1,080. The bend uses the study at 140%. The others use ordinary exploration at 100%. The round trip pans left by 2,400 CSS pixels over 540 frames, then right by the same amount.
+
+| Camera | M1 median / p95 / p99 | M6 median / p95 / p99 | Median quads, M1 → M6 |
+| --- | --- | --- | --- |
+| Bend (−99.73, 81.34) | 2.26 / 4.44 / 5.73 | 3.20 / 4.75 / 5.98 | 3,023 → 3,213 |
+| Original opening (0.5, 0.5) | 1.71 / 3.57 / 4.27 | 2.82 / 4.41 / 4.85 | 1,677 → 1,970 |
+| Pond (9, −3) | 4.90 / 8.03 / 9.70 | 6.02 / 8.43 / 10.14 | 5,558 → 5,692 |
+| Round trip from the pond | 3.15 / 5.91 / 9.86 | 4.96 / 7.06 / 9.69 | 3,189 → 3,487 |
+
+- Most of the default opening cost is location. M1 already spent 4.90 ms at the pond versus 1.71 ms in its clearing. At the same pond, median composition rose from 3.06 to 3.81 ms and vertex encoding from 1.33 to 1.53 ms. Simulation plus streaming stayed near 0.2 ms. The forest adds layered shade, water, weather and contact detail. Single frames still spiked to 199.85 ms at the pond and 39.14 ms on the round trip. These spikes were variable between runs.
+- The round trip grew the chunk cache from 109,857 to 256,275 bytes in M1 and 106,602 to 249,050 bytes in M6. Both generated 960 tiles. The ten-minute stationary review and ten minutes of normal travel use more simulation ticks and a separate cache record in the [journey notes](JOURNEY.md).
+- Decoded RGBA stayed at 43.44 MiB. The offline sound bank with all effects prepared grew from 11.24 MiB in M1 to 12.17 MiB (12,759,208 bytes), including field recordings and contact sounds. Browser effects load on demand. These totals omit the JS heap, graphics driver and browser buffers.
+- Median local startup through first frame in headless Chrome was 1,283 → 1,270 ms at 960 × 540 and 1,202 → 1,215 ms at 390 × 720. Each median uses three new page contexts per revision, alternating builds with WebGL. This small sample cannot resolve a startup improvement. Portrait tests emulate touch and viewport size.
+- In the mobile Canvas fallback, Play exceeded 10 seconds in headless Chrome with SwiftShader on M5 and M6. Applying the CPU backing hint only to the destination still stalled. Applying it to the atlas and tint surfaces too allowed Play in 856 ms, a mute tap in 516 ms and 32 fps in one diagnostic run. Final control checks passed with the rebuilt fallback. Browsers can ignore this hint.
+
+The larger `npm run benchmark` suite ran alongside the full tests. At 1440 × 900, p95 composition alone reached 35.48 ms in wide rain and 21.10 ms for bison. Fast travel expired 864 tiles and hit a 31.57 ms streaming spike. These stressed runs exceed a 60 fps budget. Avoid using their absolute times to compare machines.
+
 ## Motion without slow-running sprites
 
 The previous 0.34-tile/second run with a 0.36-tile stride played only 0.94 cycles/second. The new nominal run is 1.05 tiles/second with a 0.45-tile stride: about 2.33 cycles/second, with matching foot excursion in the baked model. Acceleration changes smoothly through a jerk-limited motor; stopping-distance and close-range envelopes control braking. Camera velocity, angular velocity, wind response and head poses also ease appropriately. See [agent library](AGENTS-LIBRARY.md).

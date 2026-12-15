@@ -98,3 +98,18 @@ test('local birds thin the distant chorus and yield to insects at dusk', () => {
   assert.ok(local.length > evening.length && evening.length > 0);
   assert.ok(dusk.update(night, .1).beds.insects > daytime.update(full, .1).beds.insects);
 });
+
+test('new shoreline callers cannot repeat the same gull take during a shared rest', () => {
+  const mix = new Soundscape({ ...options, flock });
+  const shore = { ...scene, canopy: 0, emitters: [left, right].map(b => ({ ...b, call: 'gull' as const })) };
+  assert.equal(listen(mix, shore, 2).length, 1);
+  const passing = { ...shore, emitters: shore.emitters.map(b => ({ ...b, id: 'new-' + b.id })) };
+  assert.deepEqual(listen(mix, passing, 12), []);
+  assert.ok(listen(mix, scene, 2).some(e => e.kind === 'bird'));
+  const calls = listen(mix, passing, 180);
+  assert.ok(calls.length >= 3);
+  for (const [i, event] of calls.entries()) {
+    assert.equal(event.kind, 'gull');
+    if (i) assert.ok(event.time - calls[i - 1]!.time >= flock.gullRestSeconds - .001);
+  }
+});

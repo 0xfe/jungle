@@ -1,3 +1,5 @@
+/** Grounded volcanic terrain, eruption effects and wildlife contact particles. */
+import type { QuietVisit } from './visit';
 import { FIRE_COLORS, flowPhase, slopeParticle } from './volcano-animation';
 import { CONFIG } from '../config';
 import { clamp, hash, lerp, type Vec2 } from '../iso/math';
@@ -10,7 +12,7 @@ import { VolcanicWildlifeAgent } from './agents/volcanic-wildlife';
 
 type SpriteWriter=(id:string,name:string,x:number,y:number,size:number,frame:number,layer:number,opacity?:number,tint?:number,altitude?:number,depth?:number)=>void;
 /** All effects use shared art or solid quads in the existing transparent painter stream. */
-export function composeVolcanoes(world:InfiniteWorld,atlas:AtlasManifest,commands:DrawCommand[],screen:(x:number,y:number,height?:number)=>Vec2,sprite:SpriteWriter,time:number,scale:number,width:number,height:number,alpha=1):void {
+export function composeVolcanoes(world:InfiniteWorld,atlas:AtlasManifest,commands:DrawCommand[],screen:(x:number,y:number,height?:number)=>Vec2,sprite:SpriteWriter,time:number,scale:number,width:number,height:number,alpha=1,quiet?:QuietVisit):void {
   const quad=(id:string,points:QuadCorners,color:DrawCommand['color'],layer:number,depth:number,material?:string,uvCorners?:QuadCorners)=>{
     if(material&&!atlas.sprites[material])throw new Error(`Missing volcano material: ${material}`);
     const box=quadBounds(points);if(visible(box,width,height))commands.push({...box,corners:points,id,color,layer,depth,region:material?atlas.sprites[material]?.frames[0]:undefined,uvCorners});
@@ -44,6 +46,11 @@ export function composeVolcanoes(world:InfiniteWorld,atlas:AtlasManifest,command
       };
       // Overlap the last painted slope pixels; the mountain cannot hide the join.
       ribbon(1.8,2,'obsidian');ribbon(1,2,'molten');
+    }
+    // Leave the terrain and flow footprint legible even at a dormant site.
+    if (quiet && quiet.invited !== v.id) {
+      sprite(v.id,`volcano-${v.form}`,v.x,v.y,1,0,2);
+      continue;
     }
     const tuning=CONFIG.world.volcanoes;
     const art=atlas.volcanoLava?.[v.form];
@@ -109,6 +116,8 @@ export function composeVolcanoes(world:InfiniteWorld,atlas:AtlasManifest,command
       sprite(`${v.id}:smoke:${i}`,'volcano-smoke',x,y,1.5+age*3.2,0,2,Math.sin(age*Math.PI)*.8,255,mouth.z+age*155,v.x+v.y+1);
     }
   }
+  // Even a requested eruption does not opt the viewer into burning animals.
+  if (quiet) return;
   for(const a of world.agents)if(a instanceof VolcanicWildlifeAgent){
     if(a.ashRemaining>0)sprite(`${a.id}:ash`,'volcano-ash',a.ashX,a.ashY,1.4,0,2,Math.min(1,a.ashRemaining/8));
     if(a.phase==='burn'){

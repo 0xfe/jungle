@@ -17,6 +17,7 @@ import { riverPaths, riverBanks, type RiverBank, type RiverPath } from './rivers
 import { groundVegetation } from './ground-blend';
 import { CONFIG } from '../config';
 import { forestRegion } from './regions';
+import { selectCommunity } from './community';
 import { DEFAULT_SETTINGS, normalizeSettings, SETTING_KEYS, type WorldSettings } from './settings';
 import { AgentRandom, AgentSystem, BinaryReader, BinaryWriter, type Agent } from '../agents';
 import { SpatialGrid } from '../iso/spatial';
@@ -89,10 +90,12 @@ export class InfiniteWorld {
   /** Whole groups respond to estimated canopy, independently of camera/visit order. */
   populationPlan(cx:number,cy:number) {
     const x=cx*4+2,y=cy*4+2;
-    const canopy=Math.min(1,this.settings.plants*journeyDensity(x,y,this.origin).plants*forestRegion(x,y,this.seed).canopy*groundVegetation(interpolatedFields(x,y,this.seed,this.settings)));
+    const region = forestRegion(x, y, this.seed);
+    const canopy=Math.min(1,this.settings.plants*journeyDensity(x,y,this.origin).plants*region.canopy*groundVegetation(interpolatedFields(x,y,this.seed,this.settings)));
     const volcanic=volcanicGround(x,y,this.seed,this.settings.chance_volcano);
     const boost=volcanic.scar>0&&!volcanic.core?CONFIG.world.volcanoes.animalBoost:1;
     const plan=faunaPlan(cx,cy,this.seed,this.settings.animals*journeyDensity(x,y,this.origin).animals*boost,canopy,this.settings);
+    selectCommunity(plan, region, canopy, x, y, this.seed, this.settings.water);
     const sanctuary=zenAt(x,y,this.seed,this.settings);
     if(sanctuary){for(const kind of ARTIFACT_KINDS)if(kind in plan){const retention=['deer','zebra','toucan','macaw','parakeet','kingfisher','seagull','hawk'].includes(kind)?.3:.02;
       if(hash(cx,cy,this.seed+9300+ARTIFACT_KINDS.indexOf(kind))>retention)(plan as unknown as Record<string,unknown>)[kind]=false;
@@ -380,7 +383,7 @@ export class InfiniteWorld {
       const record = { terrain: a.terrain.data, agents: jungleAgents.encode(a.agents) };
       this.cache.put(a.x, a.y, record, record.terrain.length + record.agents.length + 256, this.pinned);
     }
-    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(31); w.u32(this.seed);
+    const w = new BinaryWriter(); w.u32(0x4a4e474c); w.u8(32); w.u32(this.seed);
     for(const key of SETTING_KEYS)w.f64(this.settings[key]);
     w.u8(['rainforest', 'flowering', 'wetland'].indexOf(this.habitat)); w.u8(['sun', 'rain', 'dusk'].indexOf(this.weather));
     for (const n of [this.time, this.previousTime, this.generated, this.renderedTotal, this.cache.expired]) w.f64(n);
@@ -393,7 +396,7 @@ export class InfiniteWorld {
     if (bytes.length > budget.maxBytes + 65536) throw new Error('Checkpoint exceeds memory budget');
     const r = new BinaryReader(bytes);
     const magic = r.u32(), version = r.u8();
-    if (magic !== 0x4a4e474c || version < 29 || version > 31) throw new Error('Unsupported world checkpoint');
+    if (magic !== 0x4a4e474c || version < 29 || version > 32) throw new Error('Unsupported world checkpoint');
     const seed = r.u32(), settings=Object.fromEntries(SETTING_KEYS.map(k=>[k,r.f64()])) as unknown as WorldSettings;
     for(const k of SETTING_KEYS)if(settings[k]!==normalizeSettings(settings)[k])throw new Error('Invalid world settings');
     const habitat = (['rainforest', 'flowering', 'wetland'] as const)[r.u8()], weather = (['sun', 'rain', 'dusk'] as const)[r.u8()];
@@ -402,7 +405,8 @@ export class InfiniteWorld {
     world.time = r.f64(); world.previousTime = r.f64(); world.generated = r.f64(); world.renderedTotal = r.f64(); world.cache.expired = r.f64();
     // Version 30 introduced climate history. Version 31 updates perch generation
     // and the nested agent records, leaving cached version 24 agents readable.
-    if (version >= 30) world.climate.read(r);
+    // Version 32 can also store automatic weather in the transition history.
+    if (version >= 30) world.climate.read(r, version >= 32);
     const explored = r.blob(), drawn = r.blob();
     if (explored.length !== 4096 || drawn.length !== 4096 || explored.some(n => n > 21) || drawn.some(n => n > 21)) throw new Error('Invalid exploration sketch');
     world.explored.registers.set(explored); world.drawn.registers.set(drawn);
@@ -449,14 +453,14 @@ export class InfiniteWorld {
     }
   }
   /** Find an actual generated encounter without adding records to the chunk cache. */
-  spacecraftLandmark(fromX=0,fromY=0):{x:number;y:number}|undefined {
+  spacecraftLandmark(fromX=0,fromY=0):{id:string;x:number;y:number}|undefined {
     if(!this.settings.animals)return;
     const cx=Math.floor(fromX/4),cy=Math.floor(fromY/4);
     for(let r=0;r<70;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
       if(Math.max(Math.abs(dx),Math.abs(dy))!==r||!spacecraftCandidate(cx+dx,cy+dy,this.seed,this.settings.animals,this.settings))continue;
       const record=this.cache.peek(cx+dx,cy+dy)??this.generate(cx+dx,cy+dy,false);
       const agents=this.active.get(chunkKey(cx+dx,cy+dy))?.agents??jungleAgents.decode(record.agents);
-      const a=agents.find(a=>a instanceof SpacecraftAgent);if(a)return{x:a.x,y:a.y};
+      const a=agents.find(a=>a instanceof SpacecraftAgent);if(a)return{id:a.id,x:a.x,y:a.y};
     }
   }
   /** A visible channel midpoint, also used by the landscape tour and visual fixtures. */

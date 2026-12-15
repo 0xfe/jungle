@@ -48,6 +48,17 @@ export function drawTiny(atlas: PixelImage, c: DrawCommand, ctx: Pick<CanvasRend
   }
 }
 
+/**
+ * Prefer CPU backing for the whole fallback. Each frame repeatedly reads from
+ * the atlas and many small tint surfaces. Mixing accelerated sources with a
+ * software destination can stall touch input in Chromium under SwiftShader.
+ */
+function pixelContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Canvas 2D unavailable');
+  return ctx;
+}
+
 /** Canvas fallback uses the same atlas and commands, with nearest-neighbor sampling. */
 export class CanvasRenderer implements Renderer {
   readonly name = 'Canvas 2D';
@@ -57,10 +68,10 @@ export class CanvasRenderer implements Renderer {
   get auxiliaryBytes(): number { return this.tintBytes; }
   private tinted = new Map<string, HTMLCanvasElement>();
   constructor(private canvas: HTMLCanvasElement, private atlas: PixelImage, private tintBudget={maxEntries:512,maxBytes:8*1048576}) {
-    const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Canvas 2D unavailable');
-    this.ctx = ctx; this.sheet = document.createElement('canvas');
+    this.ctx = pixelContext(canvas);
+    this.sheet = document.createElement('canvas');
     this.sheet.width = atlas.width; this.sheet.height = atlas.height;
-    this.sheet.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(atlas.data), atlas.width, atlas.height), 0, 0);
+    pixelContext(this.sheet).putImageData(new ImageData(new Uint8ClampedArray(atlas.data), atlas.width, atlas.height), 0, 0);
   }
   private tint(region: Region, color: Color): HTMLCanvasElement {
     const key = `${region.x},${region.y},${region.width},${region.height}:${color.slice(0, 3)}`;
@@ -72,7 +83,7 @@ export class CanvasRenderer implements Renderer {
       for (let c = 0; c < 3; c++) pixels[dst + c] = Math.round(this.atlas.data[src + c]! * color[c]! / 255);
       pixels[dst + 3] = this.atlas.data[src + 3]!;
     }
-    sheet.getContext('2d')!.putImageData(new ImageData(pixels, region.width, region.height), 0, 0);
+    pixelContext(sheet).putImageData(new ImageData(pixels, region.width, region.height), 0, 0);
     const cost = region.width * region.height * 4 + 256;
     while (this.tinted.size && (this.tinted.size >= this.tintBudget.maxEntries || this.tintBytes + cost > this.tintBudget.maxBytes)) {
       const oldest = this.tinted.keys().next().value!, removed = this.tinted.get(oldest)!;

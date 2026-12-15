@@ -4,7 +4,7 @@
 
 | Camera | Contact after Play | What to follow |
 | --- | ---: | --- |
-| [Flowering fork](http://localhost:5174/?study=wildlife&seed=2718&x=53.878&y=-97.831&zoom=2) | 6.733 s | A toucan flies right, brakes and settles above pink flowers. |
+| [Flowering fork](http://localhost:5174/?study=wildlife&seed=2718&x=53.878&y=-97.831&zoom=2) | 6.733 s | A toucan flies right, brakes and settles on a green fork. This stand was pink in M5. |
 | [Grove](http://localhost:5174/?study=wildlife&seed=2718&x=-69.372&y=-59.34&zoom=2) | 9.217 s | A second bird approaches from the right. Watch the twig rebound under its feet. |
 | [Open shore](http://localhost:5174/?study=wildlife&seed=2718&x=-18.212&y=-105.887&zoom=2) | 11.655 s | The lead deer plants a forehoof, pauses and backs up. A fawn stays on shore. |
 | [Behind leaves](http://localhost:5174/?study=wildlife&seed=2718&x=-58.667&y=-18.318&zoom=2) | 10.332 s | Look for the ring under the foliage as the deer steps toward the stream. |

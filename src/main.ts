@@ -1,4 +1,5 @@
 /** Browser startup, input, camera, presentation and audio lifecycle. */
+import { homeView, QuietVisit } from './jungle/visit';
 import { decodeRuntimeAtlas } from './jungle/atlas-codec';
 import { ARTIFACT_GROUPS, ARTIFACT_DEFAULTS, artifactLabel, type ArtifactKey } from './jungle/artifacts';
 import { SPACE_KINDS } from './jungle/ecology';
@@ -51,6 +52,7 @@ const initialSeed = startupSeed(params.get('seed'), () => CONFIG.startup.randomi
 let settings=normalizeSettings();
 let world = new InfiniteWorld(initialSeed,CONFIG.startup.habitat,undefined,settings);
 if (showerReview) world.climate.review();
+else if (!fixedCamera) world.climate.automate(world.seed, world.time);
 const recordings:Partial<Record<'elephant'|'tiger',SoundBuffer>>={};
 /** Loading and explicit playback are separate: no motion or audio before Play. */
 let audioReady=false, started=false;
@@ -59,25 +61,29 @@ const soundscape = new Soundscape({ ...CONFIG.audio, spatial: enhanced ? CONFIG.
 const audio = new WebAudioSink(undefined, { ...CONFIG.audio, recordings, field });
 const mobile=mobileDevice(navigator.userAgent,navigator.maxTouchPoints,matchMedia('(pointer: coarse)').matches);
 let soundEnabled=CONFIG.audio.enabled&&(!mobile||CONFIG.audio.mobileEnabled),audioElapsed=0,lastAudioState='off';
-const origin = streamStudy ? world.riverLandmark() : world.origin;
+// Keep Home independent of later travel and expensive terrain probes.
+let home = homeView(world, streamStudy, params);
 // Reproduce a review camera across renderers and on Home.
 const requestedZoom = Number(params.get('zoom'));
 const initialZoom = Number.isFinite(requestedZoom) && requestedZoom > 0
   ? clamp(requestedZoom, CONFIG.camera.minZoom, CONFIG.camera.maxZoom)
   : streamStudy ? CONFIG.streamStudy.zoom : CONFIG.camera.zoom;
-let paused = CONFIG.startup.paused || (CONFIG.startup.respectReducedMotion && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const reducedMotion = CONFIG.startup.respectReducedMotion && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let paused = CONFIG.startup.paused || reducedMotion;
+let holdUntil = CONFIG.camera.openingSeconds;
 let drift = !fixedCamera && CONFIG.camera.drift && !paused, cameraVX = 0, cameraVY = 0, last = 0, frameCount = 0, fpsElapsed = 0;
 const keys = new Set<string>();
 const pointers = new PointerNavigation();
 const menuTap = new TouchTaps();
 const secretTaps=new TapSequence();
-const driftPause = new InteractionPause(CONFIG.camera.driftResumeSeconds);
+let driftPause = new InteractionPause(CONFIG.camera.driftResumeSeconds);
 /** Browser time is confined to input/presentation; it never changes simulation randomness. */
 function pauseDrift(): void { driftPause.touch(performance.now() / 1000); }
-const view: InfiniteView = { width: 900, height: 500, pixelRatio: 1, cameraX: origin.x, cameraY: origin.y, zoom: initialZoom, grid: CONFIG.camera.grid };
-for (const [param, field] of [['x', 'cameraX'], ['y', 'cameraY']] as const) { const n = Number(params.get(param)); if (params.has(param) && Number.isFinite(n)) view[field] = clamp(n, -1e8, 1e8); }
-// Home returns to the requested study camera, including explicit URL coordinates.
-let studyHome = { x: view.cameraX, y: view.cameraY };
+const quiet = params.has('quiet') ? params.get('quiet') === '1' : CONFIG.startup.quietVisit;
+const view: InfiniteView = {
+  width: 900, height: 500, pixelRatio: 1, cameraX: home.x, cameraY: home.y,
+  zoom: initialZoom, grid: CONFIG.camera.grid, quiet: quiet ? new QuietVisit() : undefined,
+};
 const clock = new FixedClock();
 let canvas = el<HTMLCanvasElement>('jungle');
 let renderer: Renderer, atlas: AtlasManifest;
@@ -108,6 +114,11 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)do
 },{capture:true});
 
 function syncUI(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-command="q"]').forEach(button => {
+    button.setAttribute('aria-pressed', String(!!view.quiet));
+    button.querySelector('span')!.textContent = view.quiet ? 'Quiet visit on' : 'Quiet visit off';
+  });
+  el('travel-state').textContent = drift ? 'Stop automatic travel' : 'Start automatic travel';
   el('pause').setAttribute('aria-pressed', String(paused));
   el('pause-label').textContent = paused ? 'Resume' : 'Pause';
   el('pause-icon').textContent=paused?'▶':'Ⅱ';
@@ -115,17 +126,30 @@ function syncUI(): void {
   el<HTMLButtonElement>('zoom-in').disabled=view.zoom>=CONFIG.camera.maxZoom;el<HTMLButtonElement>('zoom-out').disabled=view.zoom<=CONFIG.camera.minZoom;
 
 }
+/** Keep the weather preference across both seed changes and landscape edits. */
+function replaceWorld(seed: number, habitat: Habitat): void {
+  const previous = world;
+  world = new InfiniteWorld(seed, habitat, undefined, settings);
+  if (previous.climate.automatic) world.climate.automate(seed, world.time);
+  else world.weather = previous.weather;
+  view.quiet?.leave();
+  soundscape.reset();
+  audioElapsed = 0;
+  clock.reset();
+}
+
 function regrow(habitat = world.habitat): void {
-  const weather = world.weather;
-  world = new InfiniteWorld(habitat === world.habitat ? (world.seed + CONFIG.startup.regrowSeedStep) >>> 0 : world.seed, habitat,undefined,settings);
-  const start = streamStudy ? world.riverLandmark() : world.landmark(habitat === 'wetland' ? TerrainKind.Shallow : TerrainKind.Forest);
-  view.cameraX = start.x; view.cameraY = start.y; cameraVX = cameraVY = 0;
-  if (fixedCamera) {
-    studyHome = start;
-    drift = false;
-  }
-  soundscape.reset(); audioElapsed = 0;
-  world.weather = weather; clock.reset(); syncUI(); announce(`New ${habitat} world, seed ${world.seed}.`);
+  const seed = habitat === world.habitat ? (world.seed + CONFIG.startup.regrowSeedStep) >>> 0 : world.seed;
+  replaceWorld(seed, habitat);
+  home = !streamStudy && habitat === 'wetland' && settings.water
+    ? world.landmark(TerrainKind.Shallow) : homeView(world, streamStudy);
+  view.cameraX = home.x;
+  view.cameraY = home.y;
+  cameraVX = cameraVY = 0;
+  holdUntil = CONFIG.camera.openingSeconds;
+  if (fixedCamera) drift = false;
+  syncUI();
+  announce(`New ${habitat} world, seed ${world.seed}.`);
 }
 /** T takes over from any remaining review cues, even midway through a fade. */
 function weather(): void {
@@ -139,11 +163,12 @@ function zoom(delta: number): void { pauseDrift(); view.zoom = clamp(view.zoom +
 /** Return to the opening without resetting simulation time. */
 function recenter(): void {
   pauseDrift();
-  const start = fixedCamera ? studyHome : world.origin;
-  view.cameraX = start.x; view.cameraY = start.y;
+  view.quiet?.leave();
+  view.cameraX = home.x; view.cameraY = home.y;
+  holdUntil = world.time + CONFIG.camera.openingSeconds;
   cameraVX = cameraVY = 0;
   view.zoom = initialZoom;
-  drift = !fixedCamera && CONFIG.camera.drift && !paused;
+  drift = !fixedCamera && CONFIG.camera.drift && !paused && !reducedMotion;
   syncUI();
 }
 let landscapeIndex = 0;
@@ -180,8 +205,11 @@ el('settings-button').onclick=()=>showSettings();el('close-settings').onclick=()
 let settingsTimer:ReturnType<typeof setTimeout>|undefined;
 function applyWorldSettings():void{
   clearTimeout(settingsTimer);settingsTimer=undefined;
-  const weather=world.weather;world=new InfiniteWorld(world.seed,world.habitat,undefined,settings);world.weather=weather;
-  clock.reset();soundscape.reset();audioElapsed = 0;syncUI();announce('Landscape settings applied.');
+  replaceWorld(world.seed, world.habitat);
+  holdUntil = 0;
+  pauseDrift();
+  syncUI();
+  announce('Landscape settings applied.');
 }
 const controls:readonly [keyof WorldSettings,string,number][]=[['plants','Trees & undergrowth',CONFIG.world.limits.plants*100],['animals','Animal life',CONFIG.world.limits.animals*100],['water','Water abundance',CONFIG.world.limits.landscape*100],['waterSize','Lake size',CONFIG.world.limits.landscape*100],['barren','Barren clearings',CONFIG.world.limits.landscape*100],['meadow','Meadows',CONFIG.world.limits.landscape*100],['hills','Hills',CONFIG.world.limits.landscape*100]];
 function slider(container:HTMLElement,key:string,label:string,max:number,value:number,change:(n:number)=>void,unit=''){
@@ -220,7 +248,7 @@ for(const [key,label] of [['master','Master volume'],['ambience','Environment vo
 function updateAudio(dt:number):void{
  if(lastAudioState!==audio.state){lastAudioState=audio.state;syncSound();}
  if(!started||(!soundEnabled&&audio.state==='off'))return;
- const scene = jungleSound(world, view.cameraX, view.cameraY, streamStudy && (enhanced || mix === 'm1'), spatial);
+ const scene = jungleSound(world, view.cameraX, view.cameraY, streamStudy && (enhanced || mix === 'm1'), spatial, view.quiet);
  audio.apply(soundscape.update(scene,dt,audioSettings,soundEnabled&&audio.state==='running'&&!paused&&!document.hidden));
 }
 function syncSound():void {
@@ -277,10 +305,35 @@ function executeCommand(key:string):void {
   else if(key==='o')showSettings();
   else if (key === 'r') regrow();
   else if (key === 't') weather();
-  else if (key === 'v') {if(!settings.chance_volcano){announce('Raise Volcano likelihood in H controls to visit one.');return;}pauseDrift();const v=world.volcanoLandmark(view.cameraX,view.cameraY);view.cameraX=v.x;view.cameraY=v.y-.75;cameraVX=cameraVY=0;showArtifacts(false);syncUI();announce('Exploring an active volcano.');}
+  else if (key === 'shift+t') {
+    if (!world.climate.automatic) world.climate.automate(world.seed, world.time);
+    announce('Automatic weather on.');
+  }
+  else if (key === 'q') {
+    view.quiet = view.quiet ? undefined : new QuietVisit();
+    syncUI();
+    updateAudio(0);
+    announce(view.quiet ? 'Quiet visit on.' : 'Quiet visit off.');
+  }
+  else if (key === 'v') {
+    if (!settings.chance_volcano) {
+      announce('Raise Volcano likelihood in H controls to visit one.');
+      return;
+    }
+    pauseDrift();
+    const site = world.volcanoLandmark(view.cameraX, view.cameraY);
+    view.quiet?.invite(site);
+    view.cameraX = site.x;
+    view.cameraY = site.y - .75;
+    cameraVX = cameraVY = 0;
+    showArtifacts(false);
+    syncUI();
+    announce('Exploring an active volcano.');
+  }
   else if(key==='shift+u'){
     const ship=world.callSpacecraft(view.cameraX,view.cameraY,SPACE_KINDS[nextCalledShip]);
     if(!ship){announce('No safe landing area nearby. Explore toward a dry clearing and try Shift+U again.');return;}
+    view.quiet?.invite(ship);
     pauseDrift();drift=false;paused=false;view.cameraX=ship.x;view.cameraY=ship.y;cameraVX=cameraVY=0;syncUI();
     showArtifacts(false);
     nextCalledShip=(nextCalledShip+1)%SPACE_KINDS.length;
@@ -289,13 +342,21 @@ function executeCommand(key:string):void {
   else if (key === 'u') {
     const site=world.spacecraftLandmark(view.cameraX,view.cameraY);
     if(!site){announce('No spacecraft clearing found nearby. Increase animal life in Settings or explore farther.');return;}
+    view.quiet?.invite(site);
     pauseDrift();drift=false;view.cameraX=site.x;view.cameraY=site.y;cameraVX=cameraVY=0;showArtifacts(false);syncUI();
     announce('Watching a rare spacecraft clearing. Visitors arrive and depart; P resumes automatic travel.');
   }
   else if (key === 'n') nextLandscape();
   else if (key === 'j') nextWildlife();
   else if (key === ' ') togglePause();
-  else if (key === 'p') drift = !drift;
+  else if (key === 'p') {
+    drift = !drift;
+    holdUntil = 0;
+    driftPause = new InteractionPause(CONFIG.camera.driftResumeSeconds);
+    if (!drift) cameraVX = 0;
+    syncUI();
+    announce(drift ? 'Automatic travel on.' : 'Camera stopped.');
+  }
   else if (key === 'g') view.grid = !view.grid;
   else if (key === '+' || key === '=') zoom(CONFIG.camera.zoomStep);
   else if (key === '-') zoom(-CONFIG.camera.zoomStep);
@@ -329,7 +390,7 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if(key===' '&&e.target instanceof HTMLButtonElement)return;
   if([' ','home','0','?'].includes(key))e.preventDefault();
-  executeCommand(['u','z'].includes(key)&&e.shiftKey?`shift+${key}`:key);
+  executeCommand(['u','z','t'].includes(key)&&e.shiftKey?`shift+${key}`:key);
 });
 window.addEventListener('keyup', e => { if (keys.delete(e.key.toLowerCase())&&e.key.toLowerCase()!=='shift') pauseDrift(); });
 function clearNavigation(): void { if(pointers.navigating||keys.size>Number(keys.has('shift')))pauseDrift(); keys.clear(); pointers.clear(); menuTap.clear(); secretTaps.clear(); menuPointers.clear();keepMenuAwake();cameraVX = cameraVY = 0; }
@@ -388,17 +449,18 @@ const animationBudget = new AnimationBudget(CONFIG.rendering.animationBudget);
 function loop(now: number): void {
   const cpuStart = performance.now();
   const elapsed = last ? (now - last) / 1000 : 0;
-  const dt = started ? Math.min(elapsed, .1) : 0; last = now;
+  const dt = started && !document.hidden ? Math.min(elapsed, .1) : 0; last = now;
   let dx = Number(keys.has('arrowright') || keys.has('d')) - Number(keys.has('arrowleft') || keys.has('a'));
   let dy = Number(keys.has('arrowdown') || keys.has('s')) - Number(keys.has('arrowup') || keys.has('w'));
   const norm = Math.hypot(dx, dy); if (norm) { dx /= norm; dy /= norm; }
   const interacting = pointers.navigating || keys.size > Number(keys.has('shift'));
-  const driftBlocked = driftPause.blocked(now / 1000, interacting);
+  const driftBlocked = driftPause.blocked(now / 1000, interacting) || world.time < holdUntil;
   const speed = (keys.has('shift') ? CONFIG.camera.fastMoveSpeed : CONFIG.camera.moveSpeed) * view.pixelRatio;
   const targetX = norm ? dx * speed : drift && !paused && !driftBlocked ? CONFIG.camera.driftSpeed * view.pixelRatio : 0;
   const targetY = norm ? dy * speed : 0;
   cameraVX = ease(cameraVX, targetX, CONFIG.camera.easingSeconds, dt); cameraVY = ease(cameraVY, targetY, CONFIG.camera.easingSeconds, dt);
   if (started && (!paused || norm)) panCamera(view, cameraVX * dt, cameraVY * dt);
+  view.quiet?.follow(view.cameraX, view.cameraY);
   world.ensure(cameraBounds(view));
   const streamed = performance.now();
   if (started && !paused && !document.hidden) clock.advance(dt, step => world.update(step));
@@ -440,7 +502,7 @@ function updateStats(quads: number): void {
   el('cache-memory').textContent = `${(stats.cachedBytes / 1048576).toFixed(2)} / ${(world.cache.budget.maxBytes / 1048576).toFixed(0)}`;
   const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
   el('heap').textContent = heap ? (heap / 1e9).toFixed(3) : 'n/a';
-  el('location-info').textContent = `Seed ${world.seed} · ${view.cameraX.toFixed(1)}, ${view.cameraY.toFixed(1)} · ${world.weather}`;
+  el('location-info').textContent = `Seed ${world.seed} · ${view.cameraX.toFixed(1)}, ${view.cameraY.toFixed(1)} · ${world.weather} (${world.climate.automatic ? 'auto' : 'manual'})`;
 }
 /** The Play activation supplies the browser gesture required by Web Audio. */
 el<HTMLDialogElement>('start-screen').addEventListener('cancel',e=>e.preventDefault());
