@@ -24,6 +24,7 @@
     "snapshot": "tsx scripts/snapshot.ts",
     "readme:preview": "npm run assets && tsx scripts/readme-preview.ts",
     "check": "npm run build && npm test && npm run snapshot",
+    "benchmark:three": "tsx scripts/three-benchmark.ts",
     "benchmark": "tsx scripts/benchmark.ts",
     "audio:preview": "tsx scripts/audio-preview.ts",
     "audio:study": "tsx scripts/audio-study.ts",

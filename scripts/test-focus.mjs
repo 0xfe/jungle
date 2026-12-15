@@ -11,6 +11,8 @@ const audio = [
   ...readdirSync('tests').filter(name => /^soundscape.*\.test\.ts$/.test(name)),
 ];
 const groups = new Map([
+  ['three', [...readdirSync('tests').filter(name => name.endsWith('-three.test.ts')),
+    'soundscape-orbit.test.ts', 'collisions.test.ts']],
   ['atlas', ['../scripts/test-atlas.mjs']],
   ['all', ['../scripts/test-atlas.mjs', ...readdirSync('tests').filter(
     name => /\.test\.(?:ts|mjs)$/.test(name) && !atlasTests.has(name))]],

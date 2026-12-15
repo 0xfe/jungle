@@ -12,7 +12,10 @@ export class AgentRandom {
   }
 }
 export interface EnvironmentSample { moisture: number; light: number; wind: number; elevation: number; water: boolean; depth?: number; beach?: boolean; bank?: boolean; refuge?:boolean }
-export interface Neighbor extends Vec2 { id: string; kind: string; speed: number; size?: number; heading?: number; groupId?: string; juvenile?: boolean; alarm?: number; altitude?:number; stimulus?:LocalStimulus }
+export interface Neighbor extends Vec2 {
+  /** Optional behavior name sampled alongside heading before any agents move. */
+  state?: string;
+  id: string; kind: string; speed: number; size?: number; heading?: number; groupId?: string; juvenile?: boolean; alarm?: number; altitude?:number; stimulus?:LocalStimulus }
 export interface AgentEnvironment {
   time: number;
   hasStimuli?:boolean;

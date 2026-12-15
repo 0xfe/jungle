@@ -3,14 +3,26 @@ import type { AudioSettings, SoundFrame, SoundScene } from './mixer';
 
 /** A nearby section of current. Pan is projected by the scene, gain includes distance and cover. */
 export interface WaterSource { id: string; gain: number; pan: number }
+/** A short, damped reflection of one-shots. Delay in seconds, linear send gain. */
+export interface EarlyReflection { delay: number; gain: number; cutoff: number }
+
+/** Signed horizontal position in the original isometric pan scale. Rotation
+ * changes only stereo placement, never a source's world-space identity. */
+export function stereoOffset(dx: number, dy: number, yaw = 0): number {
+  return yaw ? (dx - dy) * Math.cos(yaw) + (dx + dy) * Math.sin(yaw) : dx - dy;
+}
+
 /** Optional local cues allow callers without a habitat map to keep the base mix. */
 export interface SpatialScene {
   time: number;
   sources: WaterSource[];
+  /** Orbit in radians about vertical. Absent for the original isometric mix. */
+  yaw?: number;
+  reflection?: EarlyReflection;
   callGapScale?: number;
   daytimeInsects?: number;
 }
-export interface SpatialFrame { streams: WaterSource[] }
+export interface SpatialFrame { streams: WaterSource[]; reflection?: EarlyReflection }
 
 /** Linear levels at the reference volume. Times are in seconds. */
 export interface SpatialOptions {
@@ -66,6 +78,7 @@ export class SpatialMix {
       ...source, gain: level * options.currentGain * source.gain *
         (.92 + .12 * Math.sin(time * (.29 + i * .08) + i * 2) + .06 * Math.sin(time * .71 + i)),
     })) };
+    if (spatial.reflection) frame.spatial.reflection = spatial.reflection;
     if (frame.study) {
       frame.study.stream = 0;
       frame.study.gust *= options.rustleScale;

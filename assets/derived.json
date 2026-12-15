@@ -1,7 +1,7 @@
 {
   "pipeline": 8,
   "manifestArchive": "b344fbb8d5156655e84631d18a12eba79d67f7c2a629838cfef0898da1e0d7dc",
-  "fingerprint": "416b7f55861977fdace5c42e29595d7b71aee2964324500c8361094459ee0859",
+  "fingerprint": "b1f940286d01b5d7c3d8a169f418e12322e0afde121824f7d35cf47cbc195b58",
   "sources": {
     "src/jungle/volcano-animation.ts": "425939731d0fe6b45b8a116c25a417b29f91c37c2aeecca764a1f821ec7a8ef8",
     "scripts/art/volcanoes.ts": "6a3ce27ab7fb2ea7135e2c326e5c9a99d4a5a74528929d94992f8402cc22f03f",
@@ -42,7 +42,7 @@
     "assets/source/forest-forms.png": "8daf5ecc4fd3ad82ab23d8e0839897dc4d900038b60c40a2cfcd6739dd2c7a09",
     "scripts/art/vines.ts": "a4fa068030af8dc2c0607c82fa07331f8965d5c6f3f6f72eb2329a6e1a615a63",
     "scripts/art/foliage.ts": "4377b32d8bc83b1dadc2853c2881e886c27fd79ef8e537b85796a4ee9c47ae91",
-    "scripts/prepare-assets.ts": "3b153b7e9acbcdbfdddf99014e0b1a349691f19c08d339f4de1c9d673384b7a6",
+    "scripts/prepare-assets.ts": "28c94a375c9af45a4084a998c41b15515b3dc97493929cb2f567909623fe62a9",
     "scripts/art/ecology-model.ts": "262150fe1e4eaa38e471978f093227f6be49288e0d7c6274cad61fb256434028",
     "src/jungle/ecology.ts": "ce066b9abac0971177dc80a5d3ad15a2fe6a1064b1e2c74b09f8bc0e0ce03005",
     "scripts/art/deer-model.ts": "bd4e1879ead0a0a5592587b6dc50c633b34e821573e5d443bc20469bad6cb796",
@@ -51,7 +51,7 @@
     "scripts/art/wind.ts": "906275d6754191e8b9bc8b95f62b63c750c34c00a9540eee28d3fa004a6b54b2",
     "src/iso/bake/mesh.ts": "9cdb46dfe9e580d920edb79ac052789feb0d8820241a59852d171cdd8850d285",
     "src/iso/bake/rasterize.ts": "91007caed55391f632a1f16eabd75bd12b06e0ceabbe4a8f26a51e942ad8c138",
-    "src/iso/bake/atlas.ts": "125b87c6f044b3c204f00be64ed5c08efa6909f9f7e920f67cfd39bf5f7eee40",
+    "src/iso/bake/atlas.ts": "d2b864c719e0c8b0489b04674847dedb11cc14bc7ff292c2f4244ff0dc6d2b62",
     "src/iso/math.ts": "be93f50e955d3bc3ddd416967e79d6f1032956394fe1b85d6ebe2f09f6759c02",
     "src/iso/spatial.ts": "c1cccb375e965b5fd3c6590dc85ec8f326eb1818a1c46d454bcdea07efe648e1",
     "src/jungle/animation.ts": "3c81855be51c40fd921f08cc2e0c4a34cf0a669a6e4e3da8301e3d5dec9d4f5b",
@@ -181,6 +181,7 @@
     "uniqueFrames": 421679,
     "rgbaBytes": 66715648,
     "occupiedPixels": 13779338,
+    "budgetBytes": 268435456,
     "pngBytes": 6979092,
     "width": 4096,
     "height": 4072

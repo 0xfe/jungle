@@ -126,7 +126,6 @@ test('visitor rigs keep transparent margins, fit the shared atlas and compose re
     for(let y=0;y<frame.height;y++)assert.ok(!alpha(0,y)&&!alpha(frame.width-1,y),sprite.id);
   }
   const atlas=testAtlas();
-  assert.ok(atlas.width*atlas.height*4<=64*1024*1024);
   const derived=JSON.parse(await readFile('assets/derived.json','utf8'));
   // A pose edit changes pixels. An agent decision must leave the bake reusable.
   for(const path of ['scripts/art/space-visitors.ts','src/jungle/space-animation.ts','assets/source/space-visitors-reference.png'])assert.ok(derived.sources[path], path);

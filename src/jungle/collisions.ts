@@ -1,4 +1,5 @@
 /** Body clearance in world tiles. These tests run before accepting movement or producing contacts. */
+import { extraReach, poseClear } from './body-capsules';
 import type { AgentEnvironment } from '../agents';
 import type { Vec2 } from '../iso/math';
 import type { WildlifeKind } from './agents/wildlife';
@@ -14,7 +15,7 @@ const radii: Record<WildlifeKind | 'deer', number> = {
 };
 
 /** Only wildlife take part. Plants and landed spacecraft have separate fixed geometry. */
-interface Body extends Vec2 { id: string; kind: string; groupId?: string; size?: number; altitude?: number }
+interface Body extends Vec2 { id: string; kind: string; heading?: number; state?:string|number; groupId?: string; size?: number; altitude?: number }
 
 // Generated adults top out below 1.25. Bound malformed scales and the grid query together.
 const maxScale = 1.5;
@@ -43,17 +44,35 @@ export function actorsClear(body: Body, env: AgentEnvironment, x: number, y: num
   const z = body.altitude ?? 0;
   const vx = x - body.x, vy = y - body.y, vz = (altitude - z) / 96;
   const radius = bodyRadius(body);
-  const range = radius + maxRadius + 2 * Math.hypot(vx, vy, vz);
-  for (const other of env.nearby(body.x, body.y, range)) {
+  const travel = 2 * Math.hypot(vx, vy, vz);
+  const reach = Math.max(radius,extraReach(body.kind)*Math.min(maxScale,body.size??1));
+  const nearby = env.nearby(body.x, body.y, reach + maxRadius + travel);
+  // Heading can already have changed during this tick. Reserve space using the same
+  // pre-turn geometry as the neighbor will see when it updates.
+  const initial = nearby.find(a => a.id === body.id) ?? body;
+  for (const other of nearby) {
     if (other.id === body.id) continue;
     const r = bodyRadius(other);
     if (!r) continue;
     const dx = other.x - body.x, dy = other.y - body.y, dz = ((other.altitude ?? 0) - z) / 96;
     const approach = vx * dx + vy * dy + vz * dz;
-    if (approach <= 0) continue;
-    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    const gap = pairRadius(body, other);
-    if (2 * approach > distance * (distance - gap)) return false;
+    if (approach > 0) {
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const gap = pairRadius(body, other);
+      if (2 * approach > distance * (distance - gap)) return false;
+    }
+    // Crossed axes in an old overlapping spawn should never prevent a retreat.
+    if (approach < 0 && dx*dx+dy*dy+dz*dz < pairRadius(body,other)**2) continue;
+    // Deer families nuzzle and bison follow at .42 tile intervals. Keep the existing
+    // torso clearance above without blocking those formations with a neighbor's head.
+    if (body.kind===other.kind && (body.kind==='deer'||body.kind==='bison') &&
+      body.groupId && body.groupId===other.groupId) continue;
+    if (!extraReach(body.kind) && !extraReach(other.kind)) continue;
+    const reachB = Math.max(r,extraReach(other.kind)*Math.min(maxScale,other.size??1));
+    if (dx*dx+dy*dy > (reach+reachB+travel)**2) continue;
+    const rise = 48*Math.sqrt(6);
+    if (!poseClear(initial, other, radius, r, env.sample(body.x,body.y).elevation/rise,
+      env.sample(other.x,other.y).elevation/rise, vx,vy,(altitude-z)/rise)) return false;
   }
   return true;
 }

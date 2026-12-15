@@ -7,7 +7,8 @@ import { sampleWeather, windResponse } from './weather';
 import { weatherImpacts } from './impacts';
 import type { AnimalContact } from './animal-contacts';
 import { CONFIG } from '../config';
-import type { WaterSource } from '../audio/spatial';
+import { acousticField, type AcousticField } from './acoustics';
+import { stereoOffset, type WaterSource } from '../audio/spatial';
 import type { Impact } from '../audio/study-mix';
 import { clamp, hash, type Vec2 } from '../iso/math';
 import type { BirdKind, SoundScene, SoundEmitter } from '../audio';
@@ -15,9 +16,10 @@ import { SpacecraftAgent, DeerAgent, ToucanAgent, WildlifeAgent, PlantAgent, Lan
 import { InfiniteWorld } from './infinite';
 import { TerrainKind } from './terrain';
 const calls:Readonly<Record<string,BirdKind|'elephant'|'tiger'>>={tiger:'tiger',elephant:'elephant',toucan:'bird',macaw:'chatter',parakeet:'trill',kingfisher:'bird',seagull:'gull'};
-/** Scene adapter: isometric x-y determines stereo pan in the reusable planner. */
-export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,spatial=true,quiet?:QuietVisit):SoundScene{
+/** Supplying the orbital yaw activates height-aware paths and a local early reflection. */
+export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,spatial=true,quiet?:QuietVisit,yaw?:number):SoundScene{
  let water=0,trees=0,total=0;const emitters:SoundEmitter[]=[];
+ const heights = new Map<string, number>();
  const crowns: CanopySource[] = [];
  const reeds: Vec2[] = [];
  const contacts: AnimalContact[] = [];
@@ -35,6 +37,7 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
    if (quiet && quiet.invited !== a.id) continue;
    if(a.state==='approach'||a.state==='depart'){
     const p=a.presentation(1);
+    if (yaw !== undefined) heights.set(a.id, p.altitude);
     emitters.push({id:a.id,x:p.x,y:p.y,speed:0,phase:0,bird:false,loop:'hover',intensity:Math.min(1,p.altitude/20)*Math.max(0,1-p.altitude/420)});
    }
    if(a.state==='explore')for(const c of a.crew)if(c.visibility>.5&&c.state!=='aboard')
@@ -61,6 +64,7 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
   if(a.kind==='hippo'&&world.tileAt(a.x,a.y)?.materialAt(a.x,a.y)!>=TerrainKind.Shallow)continue;
   const bird=['toucan','macaw','parakeet','kingfisher','seagull'].includes(a.kind);
   if(!bird&&['whale','fish','monkey','crab','boa','smallSnake','squirrel','toad','beaver','crocodile'].includes(a.kind))continue;
+  if (yaw !== undefined && a instanceof WildlifeAgent) heights.set(a.id, a.altitude);
   // Retain the ordinary emitter for comparisons and flock membership.
   emitters.push({ id: a.id, x: a.x, y: a.y, speed: a.speed, phase: a.gait, bird,
     call: calls[a.kind], contactSteps: spatial && a instanceof DeerAgent });
@@ -72,14 +76,26 @@ export function jungleSound(world:InfiniteWorld,x:number,y:number,study=false,sp
  };
  if (study) scene.study = { ...sampleStream(world, x, y, world.time), time: world.time };
  if (spatial) {
-   for (const emitter of emitters) if (!emitter.loop) emitter.cover = foliageCover(scene, emitter, crowns);
-   scene.spatial = { time: world.time, sources: riverSources(world, scene, crowns),
+   const field = yaw === undefined ? undefined : acousticField(world, scene, crowns, weather.exposure);
+   for (const emitter of emitters) {
+     if (field && Math.hypot(emitter.x - x, emitter.y - y) <= CONFIG.audio.radius) {
+       const source = field.path(emitter, heights.get(emitter.id) ?? 0);
+       emitter.cover = source.cover;
+       emitter.z = source.z;
+       if (emitter.loop) emitter.intensity = (emitter.intensity ?? 1) * (1 - .6 * source.cover);
+     } else if (!emitter.loop) emitter.cover = foliageCover(scene, emitter, crowns);
+   }
+   scene.spatial = { time: world.time, sources: riverSources(world, scene, crowns, yaw, field),
      ...habitatSound(x, y, world.seed, world.settings.water, scene.canopy) };
+   if (field) {
+     scene.spatial.yaw = yaw;
+     scene.spatial.reflection = field.reflection;
+   }
    if (study) for (const bough of streamBoughs(world)) crowns.push({ ...bough.root, height: -LEAF_TIP.y });
-   const rustle = canopyRustle(world, scene, crowns, reeds);
+   const rustle = canopyRustle(world, scene, crowns, reeds, yaw);
    const local = {
      gust: rustle.gust * (1 - .12 * weather.wetness), gustPan: rustle.gustPan, time: world.time,
-     impacts: audibleImpacts(world, scene, study, contacts, crowns),
+     impacts: audibleImpacts(world, scene, study, contacts, crowns, field),
    };
    if (scene.study) Object.assign(scene.study, local);
    else scene.weather = { ...local, water: 0, waterPan: 0 };
@@ -95,7 +111,7 @@ interface CanopySource extends Vec2 { height?: number }
 
 /** Follow the center of the moving crowns, in projected stereo. Weight by the
  * energy of the pulse so a passing front can be heard even across a wide stand. */
-function canopyRustle(world: InfiniteWorld, listener: Vec2, trees: readonly CanopySource[], reeds: readonly Vec2[]) {
+function canopyRustle(world: InfiniteWorld, listener: Vec2, trees: readonly CanopySource[], reeds: readonly Vec2[], yaw?: number) {
   const radius = CONFIG.audio.radius;
   let energy = 0, total = 0, pan = 0;
   const add = (plant: Vec2, strength: number, height = 0) => {
@@ -106,7 +122,7 @@ function canopyRustle(world: InfiniteWorld, listener: Vec2, trees: readonly Cano
     const power = weight * windResponse(world, plant.x, plant.y, world.time, 0, height) ** 2;
     energy += power;
     total += weight;
-    pan += power * clamp((dx - dy) / 2.5, -1, 1);
+    pan += power * clamp(stereoOffset(dx, dy, yaw) / 2.5, -1, 1);
   };
   for (const tree of trees) add(tree, 1, tree.height);
   for (const reed of reeds) add(reed, .55);
@@ -127,23 +143,26 @@ function animalRange(hit: AnimalContact, seed: number): number {
 /** Reserve the first voices for nearby landings and splashes, followed by
  * heavy leaf drops. The continuous rain bed covers most small contacts. */
 function audibleImpacts(world: InfiniteWorld, listener: Vec2, study: boolean,
-  contacts: readonly AnimalContact[], trees: readonly Vec2[]): Impact[] {
+  contacts: readonly AnimalContact[], trees: readonly Vec2[], field?: AcousticField): Impact[] {
   const accents: Impact[] = [], drops: Impact[] = [], steps: Impact[] = [], taps: Impact[] = [];
   for (const hit of contacts) {
     const range = animalRange(hit, world.seed);
     if (Math.hypot(hit.x - listener.x, hit.y - listener.y) >= range) continue;
     const group = hit.material === 'soil' ? steps : accents;
-    group.push({ ...hit, range, cover: foliageCover(listener, hit, trees) });
+    const height = hit.kind === 'landing' ? world.canopyHeight(hit.x, hit.y) : 0;
+    group.push({ ...hit, range, cover: field?.path(hit, height).cover ?? foliageCover(listener, hit, trees) });
   }
-  for (const { x, y, time, id, kind, material } of weatherImpacts(world, world.time, study)) {
+  for (const { x, y, time, id, kind, material, height } of weatherImpacts(world, world.time, study)) {
     const age = world.time - time;
     if (age < 0 || age > .25) continue;
     const distance = Math.hypot(x - listener.x, y - listener.y);
     if (distance >= CONFIG.audio.radius) continue;
-    if (kind === 'drip') drops.push({ x, y, time, id, kind, material });
+    const impact: Impact = { x, y, time, id, kind, material };
+    if (field) impact.cover = field.path(impact, height).cover;
+    if (kind === 'drip') drops.push(impact);
     else if (hash(Math.floor(x * 256), Math.floor(y * 256),
       world.seed + Math.floor(time * 10)) < .2 * (1 - distance / CONFIG.audio.radius)) {
-      taps.push({ x, y, time, id, kind, material });
+      taps.push(impact);
     }
   }
   return accents.concat(drops, steps, taps);
@@ -167,7 +186,7 @@ export function foliageCover(listener: Vec2, source: Vec2, trees: readonly Vec2[
 }
 
 /** Midpoints stay fixed in world space. The ends widen into ponds and carry less rush. */
-function riverSources(world: InfiniteWorld, listener: Vec2, trees: readonly Vec2[]): WaterSource[] {
+function riverSources(world: InfiniteWorld, listener: Vec2, trees: readonly Vec2[], yaw?: number, field?: AcousticField): WaterSource[] {
   const result: WaterSource[] = [];
   for (const path of world.rivers) {
     for (let i = 1; i < path.points.length; i++) {
@@ -178,8 +197,8 @@ function riverSources(world: InfiniteWorld, listener: Vec2, trees: readonly Vec2
       if (distance >= CONFIG.audio.radius) continue;
       const shore = Math.min(1, (i - .5) / 3, (path.points.length - i - .5) / 3);
       const strength = Math.min(1, path.speed * 2.5) * shore * (1 - distance / CONFIG.audio.radius) ** 2;
-      const gain = strength * (1 - .6 * foliageCover(listener, point, trees));
-      result.push({ id: path.id + '/' + i, gain, pan: clamp((dx - dy) / 3, -1, 1) });
+      const gain = strength * (1 - .6 * (field?.path(point).cover ?? foliageCover(listener, point, trees)));
+      result.push({ id: path.id + '/' + i, gain, pan: clamp(stereoOffset(dx, dy, yaw) / 3, -1, 1) });
     }
   }
   return result;

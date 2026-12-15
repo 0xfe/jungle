@@ -1,4 +1,5 @@
 /** Directional gusts, bounded contact planning and the stream study's bird rests. */
+import { stereoOffset } from './spatial';
 import type { AudioSettings, SoundScene, SoundscapeOptions } from './mixer';
 import type { AnimalHit, ImpactKind } from './study';
 import { transmission } from './flock';
@@ -157,7 +158,7 @@ export class StudyMix {
       }
       if (gain <= 0) continue;
       const contact: ImpactSound = {
-        id: impact.id, time: impact.time, material, kind, rate, pan: pan((dx - dy) / range),
+        id: impact.id, time: impact.time, material, kind, rate, pan: pan(stereoOffset(dx, dy, scene.spatial?.yaw) / range),
         gain: gain * (1 - distance / range) ** 2 * transmission(impact),
       };
       if (kind === 'drip') {

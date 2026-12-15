@@ -2,13 +2,13 @@
 
 **MIT License** - Copyright 2026 Mohit Cheppudira
 
-An endlessly scrolling animated isometric pixel-art jungle with vegetation, birds, animals, etc. See it live at: [https://mo.town/jungle](https://mo.town/jungle).
+An endless, illustrated 3D jungle with flowing rivers, articulated wildlife, moving foliage and spatial sound. [Explore the renderer and camera controls](docs/THREE-D.md).
 
-Built in TypeScript with **no runtime dependencies**, using WebGL, Canvas fallback and a real headless RGBA renderer. Independent agent classes and bounded procedural-world libraries sit alongside the reusable isometric components. Everything runs as a static site.
+Built in TypeScript with **no runtime dependencies**, using WebGL 2, the original WebGL and Canvas sprite renderers and a real headless RGBA renderer. Independent agent classes and bounded procedural-world libraries sit alongside the reusable isometric components. Everything runs as a static site.
 
 ![Five seconds in the living jungle, with swaying flowers, rustling foliage and roaming wildlife](docs/preview.gif)
 
-[Still image](docs/preview.png) · Regenerate with `npm run readme:preview`.
+Original sprite renderer · [Still image](docs/preview.png) · Regenerate with `npm run readme:preview`.
 
 ## Quickstart
 
@@ -29,6 +29,7 @@ Open **http://localhost:5174** for the full-screen jungle. Once loading finishes
 npm run build          # deterministic assets, typecheck, bundle → dist/
 npm run serve          # serve the existing build
 npm run test:fast      # quick checks without the atlas
+npm run test:focus -- three  # live geometry, camera, collisions and spatial sound
 npm run test:watch -- audio  # watch selected tests and their imports
 npm run check          # build, headless tests, PNG/JSON snapshots
 npm run stats          # build, test coverage, code/asset sizes → artifacts/stats.json
@@ -80,7 +81,9 @@ The browser console prints a startup banner and repository link, followed by an 
 | `Q` | Toggle quiet visits. Direct visits still work. |
 | `Space` | Pause or resume simulation and automatic travel |
 | `P` | Toggle slow one-way camera drift |
-| `+` / `−` / mouse wheel / pinch | Zoom from 65% to 250% |
+| `+` / `−` / mouse wheel / pinch | Zoom from 65% to 400% |
+| `[` / `]` | Orbit left or right in 3D |
+| `,` / `.` | Lower or raise the 3D camera |
 | `Home` / `0` | Return to the opening or requested URL camera and zoom |
 | `G` | Show tile seams |
 | `Esc` | Close settings or the field guide |

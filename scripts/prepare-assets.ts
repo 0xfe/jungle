@@ -1,4 +1,5 @@
 /** Bake and verify the shared jungle atlas and retained model artifacts. */
+import { ATLAS_BUDGET_BYTES, CONFIG } from '../src/config';
 import { bakeStreamBough } from './art/stream-bough';
 import { bakeStreamLight } from './art/stream-light';
 import { gzipSync } from 'node:zlib';
@@ -51,7 +52,8 @@ dependencies.push('src/jungle/space-animation.ts','scripts/art/space-visitors.ts
 const animalModels=Object.keys(ANIMAL_FORMS).flatMap(kind=>animalForms(kind).map(form=>animalPrefix(kind,form)));
 const visitorModels=SPACE_KINDS.flatMap(kind=>[`ship-${kind}`,`alien-${kind}`]);
 for (const file of dependencies) sources[file] = sha(await readFile(file));
-const fingerprint = sha(JSON.stringify(sources));
+// Only the two packing limits affect the bake. Audio and camera edits stay cheap.
+const fingerprint = sha(JSON.stringify({ sources, atlas: CONFIG.atlas }));
 // A cache hit validates the artifacts as well as the input hashes. No stale/missing output success.
 try {
   const cache = JSON.parse(await readFile('assets/derived.json', 'utf8'));
@@ -342,7 +344,7 @@ for(const source of inputs){
 inputs.length=0;for(const source of sharedInputs)inputs.push(source);sharedInputs.length=0;
 piecePool.clear();timelines.clear();
 console.log(`Packing ${inputs.length} shared sprite layers…`);
-const { image, manifest } = packAtlas(inputs, 4096, 4096);
+const { image, manifest } = packAtlas(inputs, CONFIG.atlas.maxSide, CONFIG.atlas.maxSide, CONFIG.atlas.preferredSide);
 manifest.version=3; // Optional frame indices retain exact timing with compact repeated regions.
 // Interned timelines occur in many clips. Compact each sprite exactly once.
 for(const s of inputs)if(Object.hasOwn(ANIMAL_FORMS,s.id.split('-')[0]!))compactSpriteFrames(manifest.sprites[s.id]!);
@@ -417,5 +419,5 @@ await writeFile('assets/jungle-manifest.json.gz',manifestArchive);
 const png = await readFile('public/assets/jungle.png');
 const models:Record<string,string>={};for(const kind of [...animalModels,...visitorModels])models[kind]=sha(await readFile(`assets/models/${kind}.obj`));
 await writeFile('assets/derived.json', JSON.stringify({ pipeline: 8, manifestArchive:sha(manifestArchive), fingerprint, sources, atlas: sha(png), manifest: sha(json), model: sha(model), models,
-  stats: { ...manifest.stats, pngBytes: png.length, width: image.width, height: image.height } }, null, 2) + '\n');
+  stats: { ...manifest.stats, budgetBytes: ATLAS_BUDGET_BYTES, pngBytes: png.length, width: image.width, height: image.height } }, null, 2) + '\n');
 console.log(`Baked ${manifest.stats.frames} frames (${manifest.stats.uniqueFrames} unique) → ${image.width} × ${image.height}; ${(image.data.length / 1048576).toFixed(2)} MiB RGBA, ${(png.length / 1024).toFixed(0)} KiB PNG; ${((performance.now() - started) / 1000).toFixed(2)}s.`);

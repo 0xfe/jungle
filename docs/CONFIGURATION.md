@@ -16,7 +16,8 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 | `audio.contacts` | Wildlife contact gains, ranges as fractions of the listening radius and the audible fraction of dry steps |
 | `world.population` | Candidate probability for each species, plus inland elephant retention |
 | `world.cache` / `maxActiveChunks` | Byte/count/distance budgets and active viewport cap |
-| `rendering` | Renderer preference, pixel-ratio caps and Canvas tint-cache limits |
+| `atlas` | Preferred and maximum sprite sheet dimensions in pixels. See [packing and memory](PERFORMANCE.md#atlas-budget). |
+| `rendering` | Live 3D or sprite renderer, initial elevation, shadow resolution, frame pixel budget, pixel-ratio caps and Canvas tint limits |
 | `interface` | Menu idle timeout, slider debounce and statistics update/sample intervals |
 | `audio` | Desktop/mobile initial enabled states, mix levels, proximity, polyphony, call timing/pitch ranges, fades, PCM rate/seed and individual sounds |
 
@@ -59,7 +60,7 @@ For example, lower `audio.sounds.trill.gain` to `.6` for quieter trills, increas
 
 Reusable audio and rendering libraries accept options injected by the application. They retain standalone defaults for other consumers and never import the jungle config. `src/jungle/` uses config directly for application-specific generation. The preview script uses the same audio config as the browser.
 
-The fixed 60 Hz simulation, tile projection, atlas layout, codec IDs, model geometry and detailed species state machines remain implementation contracts rather than independent knobs. Changing those requires coordinated code/art/tests. Increasing visible density, zoom-out range, PCM durations/sample rate or cache sizes can raise CPU/memory costs; run the tests and benchmark after substantial adjustments. Preserve the current 64 MiB shared-atlas contract.
+The fixed 60 Hz simulation, tile projection, atlas layout, codec IDs, model geometry and detailed species state machines remain implementation contracts rather than independent knobs. Changing those requires coordinated code/art/tests. Increasing visible density, zoom-out range, PCM durations/sample rate or cache sizes can raise CPU/memory costs; run the tests and benchmark after substantial adjustments. The shared atlas can use up to 256 MiB of decoded RGBA pixels.
 
 World checkpoints store slider values, but not a copy of this entire source configuration. Use the same generation configuration when restoring checkpoints; changing opening/population rules requires discarding older checkpoints or explicitly versioning/migrating them. Nothing automatically persists across browser reloads.
 

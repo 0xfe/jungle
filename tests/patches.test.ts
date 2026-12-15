@@ -57,7 +57,6 @@ test('group animation and vector templates continue exactly through checkpoints'
 });
 test('shared masked groups cover every structural variant, keep atlas limits and sort trunks at their own depth',async()=>{
  const atlas=testAtlas();
- assert.ok(atlas.stats.rgbaBytes<=64*1048576);
  for(const kind of PATCH_KINDS)for(let v=0;v<4;v++)assert.ok(atlas.sprites[`patch-${kind}-${v}-0-leaves`]);
  const w=new InfiniteWorld(),view={width:1000,height:700,pixelRatio:1,zoom:1,grid:false,cameraX:-30,cameraY:-8};w.ensure(cameraBounds(view));
  const group=w.agents.find(a=>a instanceof LandscapePatchAgent&&a.pieces.some(p=>p.style==='grove'&&p.trees===7)) as LandscapePatchAgent;assert.ok(group);

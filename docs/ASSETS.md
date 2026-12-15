@@ -54,7 +54,7 @@ No generated asset should be hand-edited. Change its source/model or bake settin
 4. Evaluate each animal mesh for each normalized action phase. Reuse posed geometry while baking eight or sixteen headings through the fixed 2:1 orthographic camera. The software triangle rasterizer uses a z-buffer, quantized lighting and a pixel outline.
 5. Retain the sixteen connected terrain images per habitat for the finite regression fixture. Also generate six material families × four 64×64 texture variations for streaming. These opaque surface textures map onto height-aware ground triangles; the world never allocates one image per generated tile.
 6. Compute each clip's **union alpha bounds**, trim every frame identically, and shift its ground anchor once. Directional clips may have different trim bounds, but their world root remains the same.
-7. Share byte-identical frames, then pack stable best-fit shelves with one-pixel transparent gutters. Atlas texel (0,0) is reserved white for solid-color quads. The 4096 × 4096 allocation budget fails explicitly if exceeded.
+7. Share byte-identical frames, then pack stable best-fit shelves with one-pixel transparent gutters. Atlas texel (0,0) is reserved white for solid-color quads. The baker first tries a 4096 × 4096 layout, then repacks at 8192 pixels wide if needed. Exceeding the [256 MiB budget](PERFORMANCE.md#atlas-budget) fails before pixel allocation.
 8. Encode the PNG, JSON manifest, static OBJs and provenance hashes. All 3D and image deformation work ends here; the application only selects sprite frames.
 
 The following is the historical pre-catalog breakdown (**11,345 logical frames / 9,616 unique frames**); current totals live in `assets/derived.json` and [the implementation results](ANIMAL-IMPLEMENTATION.md):

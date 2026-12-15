@@ -60,7 +60,7 @@ export const CONFIG = {
     /** Smallest allowed zoom; wider views load more chunks. */
     minZoom: .65,
     /** Largest allowed zoom. */
-    maxZoom: 2.5,
+    maxZoom: 4,
     /** Zoom change per button/key press. */
     zoomStep: .1,
     /** Zoom change per mouse-wheel event. */
@@ -295,9 +295,22 @@ export const CONFIG = {
     /** Hard active-viewport chunk cap; must fit the count and byte cache budgets. */
     maxActiveChunks: 144,
   },
+  /** Build-time limits in pixels for the shared RGBA8 sprite sheet. */
+  atlas: {
+    /** Keep the smaller layout while it fits GPUs with a 4096 texture limit. */
+    preferredSide: 4096,
+    /** One 8192 × 8192 page can hold up to 256 MiB of decoded pixels. */
+    maxSide: 8192,
+  },
   rendering: {
-    /** Prefer WebGL, or force Canvas; ?renderer=canvas still overrides this. */
-    renderer: 'webgl' as 'webgl' | 'canvas',
+    /** Live meshes by default. The original WebGL and Canvas modes use baked sprites. */
+    renderer: '3d' as '3d' | 'webgl' | 'canvas',
+    /** Default elevation above the horizon in degrees. */
+    elevation: 30,
+    /** Directional depth map resolution per axis. Phones use half this size. */
+    shadowSize: 2048,
+    /** Bound the live color, depth, reflection and refraction surfaces on wide Retina screens. */
+    scenePixels: 3_200_000,
     /** Maximum device pixel ratio for WebGL. Higher uses more fill-rate and memory. */
     webglPixelRatio: 2,
     /** Maximum device pixel ratio for the slower Canvas fallback. */
@@ -431,11 +444,20 @@ export const CONFIG = {
   },
 };
 
+/** A ceiling on decoded pixels only. The baker allocates just the rows used. */
+export const ATLAS_BUDGET_BYTES = CONFIG.atlas.maxSide ** 2 * 4;
+
 /** Fail early during build/startup for common typos that could create invalid loops or views. */
 export function validateConfig(c:typeof CONFIG=CONFIG):void {
   const require=(ok:boolean,message:string)=>{if(!ok)throw new Error(`Invalid config: ${message}`);};
   const numbers=(value:unknown,path='CONFIG')=>{if(typeof value==='number')require(Number.isFinite(value)&&value>=0,`${path} must be finite and nonnegative`);else if(value&&typeof value==='object')for(const [key,v] of Object.entries(value))numbers(v,`${path}.${key}`);};
   numbers(c);
+  require(c.rendering.elevation>=25 && c.rendering.elevation<=72, 'camera elevation must be 25–72 degrees');
+  require(Number.isInteger(c.rendering.shadowSize) && c.rendering.shadowSize>=256 &&
+    c.rendering.shadowSize<=4096 && c.rendering.scenePixels>0, 'invalid shadow or frame size');
+  require(c.atlas.preferredSide > 0 && c.atlas.preferredSide <= c.atlas.maxSide &&
+    [c.atlas.preferredSide, c.atlas.maxSide].every(side => side % 4 === 0),
+    'atlas sides must be ordered positive multiples of four');
   require(c.camera.minZoom>0&&c.camera.minZoom<=c.camera.zoom&&c.camera.zoom<=c.camera.maxZoom,'camera zoom must fit minZoom/maxZoom');
   require(c.weather.fadeSeconds > 0 && c.weather.drySeconds > c.weather.fadeSeconds && c.weather.contactSeconds >= .5,
     'weather needs a positive fade, longer drying and at most two contacts per cell per second');

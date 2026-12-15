@@ -1,4 +1,9 @@
 /** Browser startup, input, camera, presentation and audio lifecycle. */
+import { MeshRenderer } from './iso/three/renderer';
+import { Frame3D, groundDelta } from './iso/three/scene';
+import { orbitCamera, orbitBounds, moveOrbit } from './jungle/three/camera';
+import { composeWorld } from './jungle/three/world';
+import { groundGLSL, waterGLSL } from './jungle/three/terrain-shader';
 import { homeView, QuietVisit } from './jungle/visit';
 import { decodeRuntimeAtlas } from './jungle/atlas-codec';
 import { ARTIFACT_GROUPS, ARTIFACT_DEFAULTS, artifactLabel, type ArtifactKey } from './jungle/artifacts';
@@ -86,7 +91,27 @@ const view: InfiniteView = {
 };
 const clock = new FixedClock();
 let canvas = el<HTMLCanvasElement>('jungle');
-let renderer: Renderer, atlas: AtlasManifest;
+let renderer: Renderer | MeshRenderer, atlas: AtlasManifest;
+const initialYaw = ((Number(params.get('yaw')) % 360) || 0) * Math.PI/180;
+const initialPitch = clamp(Number(params.get('pitch')) || CONFIG.rendering.elevation, 25, 72)*Math.PI/180;
+let yaw=initialYaw,pitch=initialPitch,targetYaw=yaw,targetPitch=pitch;
+const camera3D=()=>orbitCamera(view,yaw,pitch);
+const geometry=new Frame3D(camera3D());
+/** Convert screen motion using the current camera, including after a quarter turn. */
+function travel(current:InfiniteView,dx:number,dy:number){
+  if(!(renderer instanceof MeshRenderer))return panCamera(current,dx,dy);
+  const delta=groundDelta(camera3D(),dx,dy);
+  current.cameraX+=delta.x;current.cameraY+=delta.y;
+}
+function orbit(horizontal:number,vertical:number){
+  if(!(renderer instanceof MeshRenderer))return;
+  pauseDrift();
+  targetYaw+=horizontal*Math.PI/12;
+  targetPitch=clamp(targetPitch+vertical*Math.PI/36,25*Math.PI/180,72*Math.PI/180);
+  if(reducedMotion||paused){yaw=targetYaw;pitch=targetPitch;}
+  announce('Camera '+Math.round(targetYaw*180/Math.PI)%360+'°, elevation '+Math.round(targetPitch*180/Math.PI)+'°');
+  updateAudio(0);
+}
 const announce = (text: string) => { el('announcement').textContent = text; };
 let uiVisible=!CONFIG.startup.menuVisible;
 let menuTimer:ReturnType<typeof setTimeout>|undefined;
@@ -162,6 +187,7 @@ function weather(): void {
 function zoom(delta: number): void { pauseDrift(); view.zoom = clamp(view.zoom + delta, CONFIG.camera.minZoom, CONFIG.camera.maxZoom); syncUI(); }
 /** Return to the opening without resetting simulation time. */
 function recenter(): void {
+  yaw=targetYaw=initialYaw;pitch=targetPitch=initialPitch;
   pauseDrift();
   view.quiet?.leave();
   view.cameraX = home.x; view.cameraY = home.y;
@@ -248,7 +274,7 @@ for(const [key,label] of [['master','Master volume'],['ambience','Environment vo
 function updateAudio(dt:number):void{
  if(lastAudioState!==audio.state){lastAudioState=audio.state;syncSound();}
  if(!started||(!soundEnabled&&audio.state==='off'))return;
- const scene = jungleSound(world, view.cameraX, view.cameraY, streamStudy && (enhanced || mix === 'm1'), spatial, view.quiet);
+ const scene = jungleSound(world, view.cameraX, view.cameraY, streamStudy && (enhanced || mix === 'm1'), spatial, view.quiet,renderer instanceof MeshRenderer?yaw:undefined);
  audio.apply(soundscape.update(scene,dt,audioSettings,soundEnabled&&audio.state==='running'&&!paused&&!document.hidden));
 }
 function syncSound():void {
@@ -300,7 +326,13 @@ function executeCommand(key:string):void {
     const options=el('teleport-options');options.hidden=!options.hidden;
     el('teleport-toggle').setAttribute('aria-expanded',String(!options.hidden));
   }
-  else if(key==='shift+z'){const s=world.zenLandmark(view.cameraX,view.cameraY);if(!s){announce('Raise Pagoda likelihood in H controls to find a sanctuary.');return;}pauseDrift();drift=false;view.cameraX=s.x-.4;view.cameraY=s.y-.4;view.zoom=Math.min(view.zoom,.85);cameraVX=cameraVY=0;showArtifacts(false);syncUI();announce('Visiting a zen sanctuary. P resumes automatic travel.');}
+  else if(key==='shift+z'){const s=world.zenLandmark(view.cameraX,view.cameraY);if(!s){announce('Raise Pagoda likelihood in H controls to find a sanctuary.');return;}pauseDrift();drift=false;view.cameraX=s.x-.4;view.cameraY=s.y-.4;
+    if(renderer instanceof MeshRenderer){
+      const shift=1.38/Math.tan(pitch);
+      view.cameraX-=Math.cos(yaw+Math.PI/4)*shift;
+      view.cameraY-=Math.sin(yaw+Math.PI/4)*shift;
+    }
+    view.zoom=Math.min(view.zoom,.85);cameraVX=cameraVY=0;showArtifacts(false);syncUI();announce('Visiting a zen sanctuary. P resumes automatic travel.');}
   else if (key === 'escape') {help(false);showSettings(false);showArtifacts(false);}
   else if(key==='o')showSettings();
   else if (key === 'r') regrow();
@@ -357,6 +389,8 @@ function executeCommand(key:string):void {
     syncUI();
     announce(drift ? 'Automatic travel on.' : 'Camera stopped.');
   }
+  else if (key === '[' || key === ']') orbit(key==='['?-1:1,0);
+  else if (key === ',' || key === '.') orbit(0,key===','?-1:1);
   else if (key === 'g') view.grid = !view.grid;
   else if (key === '+' || key === '=') zoom(CONFIG.camera.zoomStep);
   else if (key === '-') zoom(-CONFIG.camera.zoomStep);
@@ -371,7 +405,7 @@ for(const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[da
   if(['arrowleft','arrowright','arrowup','arrowdown'].includes(direction)){
     pauseDrift();cameraVX=cameraVY=0;
     const distance=(fast?CONFIG.camera.fastMoveSpeed:CONFIG.camera.moveSpeed)*.25*view.pixelRatio;
-    panCamera(view,(direction==='arrowright'?1:direction==='arrowleft'?-1:0)*distance,
+    travel(view,(direction==='arrowright'?1:direction==='arrowleft'?-1:0)*distance,
       (direction==='arrowdown'?1:direction==='arrowup'?-1:0)*distance);
     syncUI();return;
   }
@@ -408,7 +442,11 @@ function bindCanvas(): void {
     if (!gesture) return;
     const rect = canvas.getBoundingClientRect();
     const backing = (p: { x: number; y: number }) => ({ x: (p.x - rect.left) * view.width / rect.width, y: (p.y - rect.top) * view.height / rect.height });
-    gestureCamera(view, { from: backing(gesture.from), to: backing(gesture.to), zoomRatio: gesture.zoomRatio }, CONFIG.camera.minZoom, CONFIG.camera.maxZoom);
+    if(renderer instanceof MeshRenderer){
+      const before=camera3D();
+      view.zoom=clamp(view.zoom*gesture.zoomRatio,CONFIG.camera.minZoom,CONFIG.camera.maxZoom);
+      moveOrbit(view,before,camera3D(),backing(gesture.from),backing(gesture.to));
+    }else gestureCamera(view, { from: backing(gesture.from), to: backing(gesture.to), zoomRatio: gesture.zoomRatio }, CONFIG.camera.minZoom, CONFIG.camera.maxZoom);
     cameraVX = cameraVY = 0; pauseDrift(); syncUI();
   });
   const release = (e: PointerEvent) => {
@@ -434,11 +472,17 @@ async function loadAtlas(): Promise<PixelImage> {
   const image = new Image(); image.src = new URL(atlasImageUrl, import.meta.url).href; await image.decode();
   const surface = document.createElement('canvas'); surface.width = image.width; surface.height = image.height;
   const ctx = surface.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(image, 0, 0);
-  return { width: image.width, height: image.height, data: new Uint8Array(ctx.getImageData(0, 0, image.width, image.height).data) };
+  // Reuse the readback bytes and release the scratch canvas before GPU upload.
+  const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+  surface.width = surface.height = 0;
+  return { width: image.width, height: image.height, data: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength) };
 }
 function freshCanvas(): void { clearNavigation(); const next = canvas.cloneNode() as HTMLCanvasElement; canvas.replaceWith(next); canvas = next; }
 function resize(): void {
-  const rect = el('stage').getBoundingClientRect(); view.pixelRatio = Math.min(devicePixelRatio || 1, renderer instanceof CanvasRenderer ? CONFIG.rendering.canvasPixelRatio : CONFIG.rendering.webglPixelRatio);
+  const rect = el('stage').getBoundingClientRect();
+  const maxRatio=renderer instanceof CanvasRenderer?CONFIG.rendering.canvasPixelRatio:CONFIG.rendering.webglPixelRatio;
+  const ceiling=renderer instanceof MeshRenderer ? Math.sqrt(CONFIG.rendering.scenePixels/Math.max(1,rect.width*rect.height)):maxRatio;
+  view.pixelRatio=Math.min(devicePixelRatio||1,maxRatio,ceiling,geometry.reduced ? .72 : maxRatio);
   view.width = Math.max(1, Math.round(rect.width * view.pixelRatio)); view.height = Math.max(1, Math.round(rect.height * view.pixelRatio));
 
 }
@@ -446,6 +490,8 @@ const resizeObserver = new ResizeObserver(resize); resizeObserver.observe(el('st
 const stageSamples = Array.from({length:4},()=>new Float64Array(CONFIG.interface.statsSamples));
 const cpuSamples = new Float64Array(CONFIG.interface.statsSamples); let sampleCursor = 0, sampleCount = 0;
 const animationBudget = new AnimationBudget(CONFIG.rendering.animationBudget);
+/** A stationary pause holds the last presented canvas, even on software WebGL. */
+let stillFrame='', stillWorld:InfiniteWorld|undefined;
 function loop(now: number): void {
   const cpuStart = performance.now();
   const elapsed = last ? (now - last) / 1000 : 0;
@@ -453,32 +499,53 @@ function loop(now: number): void {
   let dx = Number(keys.has('arrowright') || keys.has('d')) - Number(keys.has('arrowleft') || keys.has('a'));
   let dy = Number(keys.has('arrowdown') || keys.has('s')) - Number(keys.has('arrowup') || keys.has('w'));
   const norm = Math.hypot(dx, dy); if (norm) { dx /= norm; dy /= norm; }
+  if(!paused && renderer instanceof MeshRenderer){
+    yaw=ease(yaw,targetYaw,.13,dt);
+    pitch=ease(pitch,targetPitch,.13,dt);
+  }
   const interacting = pointers.navigating || keys.size > Number(keys.has('shift'));
   const driftBlocked = driftPause.blocked(now / 1000, interacting) || world.time < holdUntil;
   const speed = (keys.has('shift') ? CONFIG.camera.fastMoveSpeed : CONFIG.camera.moveSpeed) * view.pixelRatio;
   const targetX = norm ? dx * speed : drift && !paused && !driftBlocked ? CONFIG.camera.driftSpeed * view.pixelRatio : 0;
   const targetY = norm ? dy * speed : 0;
   cameraVX = ease(cameraVX, targetX, CONFIG.camera.easingSeconds, dt); cameraVY = ease(cameraVY, targetY, CONFIG.camera.easingSeconds, dt);
-  if (started && (!paused || norm)) panCamera(view, cameraVX * dt, cameraVY * dt);
+  if (started && (!paused || norm)) travel(view, cameraVX * dt, cameraVY * dt);
   view.quiet?.follow(view.cameraX, view.cameraY);
-  world.ensure(cameraBounds(view));
+  if((paused||!started)&&renderer instanceof MeshRenderer){
+    const key=[view.cameraX,view.cameraY,view.width,view.height,view.zoom,yaw,pitch,view.grid,
+      !!view.quiet,view.quiet?.invited,world.climate.revision,world.time].join('/');
+    if(key===stillFrame&&stillWorld===world){requestAnimationFrame(animate);return;}
+    stillFrame=key;stillWorld=world;
+  }else{stillFrame='';stillWorld=undefined;}
+  world.ensure(renderer instanceof MeshRenderer ? orbitBounds(camera3D()) : cameraBounds(view));
   const streamed = performance.now();
   if (started && !paused && !document.hidden) clock.advance(dt, step => world.update(step));
   const simulated = performance.now();
-  const frame = composeInfinite(world, atlas, view, clock.alpha, animationBudget.detail, streamStudy);
-  const composed = performance.now();
-  renderer.render(frame);
+  let count:number, composed:number;
+  if(renderer instanceof MeshRenderer) {
+    const light=composeWorld(geometry,world,camera3D(),clock.alpha,view.quiet,streamStudy);
+    composed=performance.now();
+    renderer.render(geometry,{...light,grid:view.grid});
+    count=geometry.triangles;
+  } else {
+    const frame=composeInfinite(world, atlas, view, clock.alpha, animationBudget.detail, streamStudy);
+    composed=performance.now();
+    renderer.render(frame);
+    count=frame.commands.length;
+  }
   const submitted = performance.now();
   if (started && !paused && !document.hidden) animationBudget.record(submitted - cpuStart, elapsed);
   [streamed-cpuStart, simulated-streamed, composed-simulated, submitted-composed].forEach((value,i)=>stageSamples[i]![sampleCursor%CONFIG.interface.statsSamples]=value);
   audioElapsed+=dt;if(audioElapsed>=CONFIG.audio.updateInterval){updateAudio(audioElapsed);audioElapsed=0;}
   cpuSamples[sampleCursor++ % cpuSamples.length] = performance.now() - cpuStart; sampleCount = Math.min(sampleCount + 1, cpuSamples.length);
   frameCount++; fpsElapsed += elapsed;
-  if (fpsElapsed >= CONFIG.interface.statsInterval) { el('fps').textContent = String(Math.round(frameCount / fpsElapsed)); el('draws').textContent = String(frame.commands.length); el('cpu').textContent = cpuSamples.slice(0, sampleCount).sort()[Math.floor(sampleCount * .95)]!.toFixed(1); ['stream-cpu','sim-cpu','compose-cpu','render-cpu'].forEach((id,i)=>el(id).textContent=stageSamples[i]!.slice(0,sampleCount).sort()[Math.floor(sampleCount*.95)]!.toFixed(1)); updateStats(frame.commands.length); frameCount = 0; fpsElapsed = 0; }
+  if (fpsElapsed >= CONFIG.interface.statsInterval) { el('fps').textContent = String(Math.round(frameCount / fpsElapsed)); el('draws').textContent = String(count); el('cpu').textContent = cpuSamples.slice(0, sampleCount).sort()[Math.floor(sampleCount * .95)]!.toFixed(1); ['stream-cpu','sim-cpu','compose-cpu','render-cpu'].forEach((id,i)=>el(id).textContent=stageSamples[i]!.slice(0,sampleCount).sort()[Math.floor(sampleCount*.95)]!.toFixed(1)); updateStats(count); frameCount = 0; fpsElapsed = 0; }
   requestAnimationFrame(animate);
 }
 /** A runtime exception must leave a useful diagnosis instead of a silently frozen canvas. */
+let recovering=false;
 function animate(now:number):void {
+  if(recovering)return;
   try { loop(now); }
   catch(error){
     console.error('Jungle frame failed',error);
@@ -497,7 +564,7 @@ function updateStats(quads: number): void {
     generated: stats.generated, expired: stats.expired, 'rendered-unique': `≈${stats.renderedUnique}`, 'visible-tiles': stats.renderedNow, agents: stats.agents, animals: stats.animals, herds: stats.herds };
   for (const [id, value] of Object.entries(values)) el(id).textContent = String(value);
   // Explicit estimate of owned resources, not a claim to know the browser's total RAM.
-  const bytes = audio.bytes + stats.estimatedBytes + (renderer.auxiliaryBytes ?? 0) + atlas.width * atlas.height * 4 * 2 + view.width * view.height * 4 * 2 + quads * 256;
+  const bytes = audio.bytes + stats.estimatedBytes + (renderer.auxiliaryBytes ?? 0) + (renderer instanceof MeshRenderer ? geometry.instances * 64 : atlas.width * atlas.height * 8 + quads * 256) + view.width * view.height * 8;
   el('memory').textContent = (bytes / 1e9).toFixed(3);
   el('cache-memory').textContent = `${(stats.cachedBytes / 1048576).toFixed(2)} / ${(world.cache.budget.maxBytes / 1048576).toFixed(0)}`;
   const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
@@ -537,7 +604,12 @@ async function preloadField(): Promise<void> {
 
 async function start(): Promise<void> {
   const optional = preloadField();
-  const pixels = await loadAtlas();
+  const requested=params.get('renderer') ?? CONFIG.rendering.renderer;
+  let live:MeshRenderer|undefined;
+  if(requested==='3d'){
+    try { live=new MeshRenderer(canvas,groundGLSL+waterGLSL,CONFIG.rendering.shadowSize/(mobile?2:1)); }
+    catch(error){ console.warn('3D unavailable. Using the sprite renderer.',error);freshCanvas(); }
+  }
   for(const [kind,url] of [['elephant',elephantAudioUrl],['tiger',tigerAudioUrl]] as const)if(CONFIG.audio.sounds[kind].enabled){
     const response=await fetch(new URL(url,import.meta.url));
     if(!response.ok)throw new Error(`Cannot load ${kind} recording; run npm run build`);
@@ -545,12 +617,31 @@ async function start(): Promise<void> {
   }
   await optional;
   audioReady=true;
-  try { if ((params.get('renderer') ?? CONFIG.rendering.renderer) === 'canvas') throw new Error('Canvas requested'); renderer = new WebGLRenderer(canvas, pixels); }
-  catch { freshCanvas(); renderer = new CanvasRenderer(canvas, pixels, {maxEntries:CONFIG.rendering.canvasTintEntries,maxBytes:CONFIG.rendering.canvasTintBytes}); }
+  if(live){
+    renderer=live;
+    geometry.reduced=live.reduced;
+  }
+  else {
+    const pixels=await loadAtlas();
+    try { if(requested==='canvas')throw new Error('Canvas requested');renderer=new WebGLRenderer(canvas,pixels); }
+    catch { freshCanvas();renderer=new CanvasRenderer(canvas,pixels,{maxEntries:CONFIG.rendering.canvasTintEntries,maxBytes:CONFIG.rendering.canvasTintBytes}); }
+  }
   resize(); bindCanvas();
-  canvas.addEventListener('webglcontextlost', e => {
-    e.preventDefault(); renderer.dispose(); freshCanvas(); bindCanvas(); renderer = new CanvasRenderer(canvas, pixels, {maxEntries:CONFIG.rendering.canvasTintEntries,maxBytes:CONFIG.rendering.canvasTintBytes}); resize();
-    el('renderer').textContent = renderer.name; announce('Graphics context lost. Continued with Canvas rendering.');
+  el('draws').nextElementSibling!.textContent=live?'TRIANGLES':'QUADS';
+  for(const node of Array.from(document.querySelectorAll<HTMLElement>('[data-orbit]')))node.hidden=!live;
+  canvas.addEventListener('webglcontextlost',async e=>{
+    e.preventDefault();
+    // Stop frame submission until the optional fallback atlas is ready.
+    recovering=true;
+    renderer.dispose();freshCanvas();bindCanvas();
+    try{
+      const pixels=await loadAtlas();
+      renderer=new CanvasRenderer(canvas,pixels,{maxEntries:CONFIG.rendering.canvasTintEntries,maxBytes:CONFIG.rendering.canvasTintBytes});
+      resize();el('renderer').textContent=renderer.name;el('draws').nextElementSibling!.textContent='QUADS';
+      for(const node of Array.from(document.querySelectorAll<HTMLElement>('[data-orbit]')))node.hidden=true;
+      announce('Graphics context lost. Continued with Canvas rendering.');
+      recovering=false;last=0;requestAnimationFrame(animate);
+    }catch(error){el('loading').hidden=false;el('loading').textContent='Could not recover graphics. Reload to retry.';console.error(error);}
   });
   el('renderer').textContent = renderer.name; syncUI(); syncSound();
   // Keep the loading scene visible until the first real jungle frame is drawn.
@@ -574,7 +665,8 @@ function logStartup(): void {
   console.info('Application defaults', structuredClone(CONFIG));
   console.info('Initial world stats (memory is estimated, not total browser RAM)', world.stats);
   console.info('Budgets', { cache: { ...world.cache.budget }, maxActiveChunks: CONFIG.world.maxActiveChunks });
-  console.info('Atlas', { width: atlas.width, height: atlas.height, sprites: Object.keys(atlas.sprites).length, ...atlas.stats });
+  if(renderer instanceof MeshRenderer)console.info('3D geometry',{instances:geometry.instances,triangles:geometry.triangles,draws:renderer.draws});
+  else console.info('Atlas', { width: atlas.width, height: atlas.height, sprites: Object.keys(atlas.sprites).length, ...atlas.stats });
   console.groupEnd();
 }
 toggleUI();

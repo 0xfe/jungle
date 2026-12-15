@@ -71,7 +71,12 @@ export class CanvasRenderer implements Renderer {
     this.ctx = pixelContext(canvas);
     this.sheet = document.createElement('canvas');
     this.sheet.width = atlas.width; this.sheet.height = atlas.height;
-    pixelContext(this.sheet).putImageData(new ImageData(new Uint8ClampedArray(atlas.data), atlas.width, atlas.height), 0, 0);
+    // ImageData can wrap the decoded bytes directly. Shared buffers require a copy.
+    const { buffer, byteOffset, byteLength } = atlas.data;
+    const pixels = buffer instanceof ArrayBuffer
+      ? new Uint8ClampedArray(buffer, byteOffset, byteLength)
+      : new Uint8ClampedArray(atlas.data);
+    pixelContext(this.sheet).putImageData(new ImageData(pixels, atlas.width, atlas.height), 0, 0);
   }
   private tint(region: Region, color: Color): HTMLCanvasElement {
     const key = `${region.x},${region.y},${region.width},${region.height}:${color.slice(0, 3)}`;

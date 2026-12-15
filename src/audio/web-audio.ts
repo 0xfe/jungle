@@ -38,6 +38,8 @@ export class WebAudioSink implements AudioSink {
   private beds = new Map<LoopKey, Loop>();
   private voices = new Set<AudioBufferSourceNode>();
   private last?: SoundFrame;
+  /** A shared, feedback-free return. Its length never depends on the number of voices. */
+  private reflection?: { delay: DelayNode; lowpass: BiquadFilterNode; level: GainNode };
 
   constructor(private createContext: () => AudioContext = () => new AudioContext(),
     private readonly options: WebAudioOptions = {}) {}
@@ -168,6 +170,31 @@ export class WebAudioSink implements AudioSink {
     }
   }
 
+  /** One filtered copy of short, local sounds. Changes of cover and path
+   * length move gradually while the dry sound remains locked to its impact. */
+  private applyReflection(frame: SoundFrame, now: number): void {
+    const target = frame.spatial?.reflection;
+    if (!target && !this.reflection) return;
+    if (!this.reflection) {
+      const context = this.context!;
+      const delay = context.createDelay(.1), lowpass = context.createBiquadFilter(), level = context.createGain();
+      delay.delayTime.value = target!.delay;
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = target!.cutoff;
+      lowpass.Q.value = -.5;
+      level.gain.value = 0;
+      delay.connect(lowpass);
+      lowpass.connect(level);
+      level.connect(this.master!);
+      this.reflection = { delay, lowpass, level };
+    }
+    const { delay, lowpass, level } = this.reflection;
+    const previous = this.last?.spatial?.reflection;
+    if (target && previous?.delay !== target.delay) delay.delayTime.setTargetAtTime(target.delay, now, .28);
+    if (target && previous?.cutoff !== target.cutoff) lowpass.frequency.setTargetAtTime(target.cutoff, now, .12);
+    if (previous?.gain !== target?.gain) level.gain.setTargetAtTime(target?.gain ?? 0, now, .12);
+  }
+
   /** Smooth continuous controls on the audio clock, and drop any excess effects immediately. */
   apply(frame: SoundFrame): void {
     const c = this.context;
@@ -188,6 +215,7 @@ export class WebAudioSink implements AudioSink {
     }
     if (frame.spatial || this.last?.spatial) this.applyCurrent(frame, now);
     if (frame.study || this.last?.study) this.applyStudy(frame, now);
+    this.applyReflection(frame, now);
     if (c.state === 'running' && frame.master) {
       const events = frame.study?.drips.length ? [...frame.study.drips, ...frame.events] : frame.events;
       for (const event of events) {
@@ -206,6 +234,7 @@ export class WebAudioSink implements AudioSink {
         source.connect(gain);
         gain.connect(pan);
         pan.connect(this.master);
+        if (frame.spatial?.reflection && this.reflection) pan.connect(this.reflection.delay);
         this.voices.add(source);
         source.onended = () => {
           source.disconnect();
@@ -240,6 +269,12 @@ export class WebAudioSink implements AudioSink {
     this.voices.clear();
     this.beds.clear();
     this.buffers.clear();
+    if (this.reflection) {
+      this.reflection.delay.disconnect();
+      this.reflection.lowpass.disconnect();
+      this.reflection.level.disconnect();
+      this.reflection = undefined;
+    }
     this.master?.disconnect();
     this.compressor?.disconnect();
     void this.context?.close();

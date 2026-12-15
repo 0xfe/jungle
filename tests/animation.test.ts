@@ -1,6 +1,7 @@
 /** Motion, rig margins, atlas packing and vertex layout regressions. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ATLAS_BUDGET_BYTES, CONFIG } from '../src/config';
 import { createWorld, updateWorld } from '../src/jungle/world';
 import { angleDelta, DEER_DIRECTIONS, DEER_CLIPS, DEER_STRIDE, DEER_RUN_STRIDE, DEER_TURN_RATE, directionIndex, TAU, turnToward, PLANT_FRAMES } from '../src/jungle/animation';
 import { deerMesh, deerPose } from '../scripts/art/deer-model';
@@ -100,6 +101,30 @@ test('atlas packing trims once per clip, deduplicates identical frames, and enfo
   assert.deepEqual(packAtlas([sprite], 32, 32), packed);
   assert.throws(() => packAtlas([sprite], 5, 32), /width/);
   assert.throws(() => packAtlas([sprite], 32, 2), /budget/);
+});
+
+test('atlas expands only on overflow, preserving pixels and enforcing the larger ceiling', () => {
+  assert.equal(ATLAS_BUDGET_BYTES, 256 * 1024 * 1024);
+  const { preferredSide, maxSide } = CONFIG.atlas;
+  // A narrow strip exercises the real 8192-wide layout with only four rows.
+  const strip = (width: number, height: number, value: number) => ({
+    width, height, data: new Uint8Array(width * height * 4).fill(value),
+  });
+  const leaf = { id: 'leaf', anchor: [0, 0] as [number, number], frames: [strip(8, 1, 255)] };
+  const compact = packAtlas([leaf], maxSide, maxSide, preferredSide);
+  assert.deepEqual(compact, packAtlas([leaf], preferredSide, preferredSide));
+  const wide = { ...leaf, frames: [strip(preferredSide + 1, 1, 200)] };
+  const expanded = packAtlas([wide], maxSide, maxSide, preferredSide);
+  assert.equal(expanded.image.width, maxSide);
+  assert.equal(expanded.image.height, 4);
+  assert.equal(expanded.image.data[(2 * maxSide + 2 + preferredSide) * 4], 200);
+
+  // Overflow by height on a tiny page. Reassign the second frame from row two to row one.
+  const pair = { ...leaf, frames: [strip(10, 8, 55), strip(10, 8, 88)] };
+  assert.throws(() => packAtlas([pair], 16, 16), /budget/);
+  assert.deepEqual(packAtlas([pair], 32, 32, 16), packAtlas([pair], 32, 32));
+  const tall = { ...leaf, frames: [strip(1, maxSide, 100)] };
+  assert.throws(() => packAtlas([tall], maxSide, maxSide, preferredSide), /budget/);
 });
 
 test('retained quad writer encodes UV, alpha, mirroring and positions without reallocating', () => {

@@ -1,4 +1,5 @@
 /** Coordinated bird phrases for the spatial soundscape, independent of world RNG. */
+import { stereoOffset } from './spatial';
 import type { AudioEvent, SoundEmitter, SoundScene, SoundscapeOptions } from './mixer';
 import { BIRD_KINDS, type BirdKind } from './synthesis';
 import { CALL_TAKES, loopPhase, nextTake } from './field';
@@ -87,7 +88,7 @@ export class Flock {
       const kind = (a.call ?? 'bird') as BirdKind;
       if (sounds?.[kind]?.enabled === false || (kind === 'gull' && this.time < this.nextGull)) continue;
       const dx = a.x - scene.x, dy = a.y - scene.y;
-      const gain = (1 - Math.hypot(dx, dy) / radius) ** 1.25 * transmission(a);
+      const gain = (1 - Math.hypot(dx, dy, a.z ?? 0) / radius) ** 1.25 * transmission(a);
       if (gain < .08) continue;
       // Two shoreline birds can otherwise alternate the same loud call for a minute.
       const novelty = kind === this.lastKind ? .25 : 1;
@@ -96,7 +97,7 @@ export class Flock {
         (kind === 'gull' ? .65 : 1) * (.7 + .3 * this.random());
       if (score <= bestScore) continue;
       bestScore = score;
-      best = { id: a.id, kind, gain, pan: Math.max(-1, Math.min(1, (dx - dy) / radius)), rate: a.rate ?? 1 };
+      best = { id: a.id, kind, gain, pan: Math.max(-1, Math.min(1, stereoOffset(dx, dy, scene.spatial?.yaw) / radius)), rate: a.rate ?? 1 };
     }
     // A canopy voice can fill an empty scene. With local birds it rarely leads.
     if (!chorus || scene.canopy <= .06 || (best && this.random() > (answering ? .35 : .06))) return best;

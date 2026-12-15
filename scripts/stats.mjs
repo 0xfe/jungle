@@ -1,3 +1,4 @@
+/** Report code, coverage and asset sizes from the most recent build. */
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,10 +67,11 @@ export async function collectStats(root = projectRoot) {
     bundles.push({ path: `dist/${path}`, bytes: data.length, gzipBytes: gzipSync(data).length });
   }
   const manifest = JSON.parse(await readFile(resolve(root, 'public/assets/jungle.json'), 'utf8'));
+  const derived = JSON.parse(await readFile(resolve(root, 'assets/derived.json'), 'utf8'));
   const atlas = {
     width: manifest.width, height: manifest.height,
     decodedBytes: manifest.width * manifest.height * 4,
-    budgetBytes: 4096 * 4096 * 4,
+    budgetBytes: derived.stats.budgetBytes,
     sprites: Object.keys(manifest.sprites).length,
     frames: Object.values(manifest.sprites).reduce((sum, sprite) => sum + (sprite.frameIndices?.length ?? sprite.frames.length), 0),
   };

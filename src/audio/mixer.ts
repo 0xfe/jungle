@@ -3,7 +3,7 @@ import { BIRD_KINDS, type BirdKind, type SoundTuning, type SoundKind } from './s
 import { StudyMix, type StudyFrame, type StudyOptions, type StudyScene } from './study-mix';
 import type { AnimalHit } from './study';
 import { Flock, sings, transmission, type FlockOptions } from './flock';
-import { SpatialMix, type SpatialFrame, type SpatialOptions, type SpatialScene } from './spatial';
+import { stereoOffset, SpatialMix, type SpatialFrame, type SpatialOptions, type SpatialScene } from './spatial';
 
 export type AudioKind = SoundKind | 'elephant' | 'tiger';
 export type BedKind = 'leaves' | 'water' | 'rain' | 'insects' | 'hover' | 'zen';
@@ -23,6 +23,8 @@ export interface AudioSink { apply(frame: SoundFrame): void; dispose(): void }
 export interface SoundEmitter {
   id: string; x: number; y: number; speed: number; phase: number; bird: boolean;
   call?: CallKind; loop?: 'hover' | 'zen'; intensity?: number; rate?: number; cover?: number;
+  /** Signed elevation relative to the listener, in the same units as X and Y. */
+  z?: number;
   /** When the contact layer is active, never infer a second footfall from gait. */
   contactSteps?: boolean;
 }
@@ -87,7 +89,7 @@ export class Soundscape {
     const events: AudioEvent[] = [], step = active ? clamp(dt, 0, .5) : 0;
     this.herdRest = Math.max(0, this.herdRest - step);
     this.eventClock = Math.max(0, this.eventClock - step);
-    const distance = (a: SoundEmitter) => Math.hypot(a.x - scene.x, a.y - scene.y);
+    const distance = (a: SoundEmitter) => Math.hypot(a.x - scene.x, a.y - scene.y, a.z ?? 0);
     const nearby = scene.emitters.filter(a => distance(a) < radius)
       .sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id)).slice(0, o.maxEmitters ?? 32);
     const next = new Map<string, Caller>(), wildlife = clamp(settings.wildlife);
@@ -132,7 +134,7 @@ export class Soundscape {
     let hover = 0, hoverPan = 0, zen = 0;
     for (const a of nearby) {
       const distanceGain = (1 - distance(a) / radius) ** 2;
-      const pan = clamp(((a.x - scene.x) - (a.y - scene.y)) / 6, -1, 1);
+      const pan = clamp(stereoOffset(a.x - scene.x, a.y - scene.y, scene.spatial?.yaw) / 6, -1, 1);
       if (a.loop === 'zen') { zen += distanceGain * clamp(a.intensity ?? 1); continue; }
       if (a.loop === 'hover') {
         const weight = distanceGain * clamp(a.intensity ?? 1);

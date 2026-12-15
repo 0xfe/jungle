@@ -18,6 +18,7 @@ npm run test:watch -- audio
 npm run test:watch -- tests/core.test.ts tests/agents.test.ts
 ```
 
+- **three** runs the [live scene](THREE-D.md) tests in Node. Use `npm run benchmark:three` for separate CPU measurements. Neither command prepares the atlas.
 - **fidelity** covers pose curves and joint positions, swept clearance, shadow projection, indexed triangles and delivery round trips. Run it before baking. It needs neither the real atlas nor a browser.
 - **atlas** runs the 13 integration files that share the real manifest. Prepare assets first. Use a file or a test name for a narrower check. The [fidelity preview](FIDELITY.md) also compares final pixels with and without empty-frame elimination.
 - **audio** covers synthesis, playback, configuration, recordings, stream sound and `tests/soundscape*.test.ts`.
@@ -85,7 +86,7 @@ Code counts cover `.ts`, `.js`, `.mjs`, `.cjs`, `.css`, `.html` and `.sh` files 
 
 Coverage uses [c8](https://github.com/bcoe/c8) and the existing `npm test` command. All `src/**/*.ts` files, including unimported browser code and the offline baker, enter the denominator. Declaration files, tests and scripts are excluded. Lines, statements, functions and branches are reported without imposing a pass threshold. This measures headless execution. Browser behavior and test quality need separate review. `npm run test:coverage` runs asset preparation and tests under coverage.
 
-Size inventories separately measure retained artwork/models/provenance (`assets/`), runtime assets (`public/assets/`) and the built deployment (`dist/`). They overlap in content and should not be added together. Sizes are logical bytes, not filesystem allocation; the deployment includes source maps but excludes its local `.build-manifest.json` receipt. JS/CSS gzip sizes are independent compression estimates, not measured network transfers. Atlas memory is width × height × 4 RGBA bytes, compared with the 64 MiB budget; frame references may share deduplicated pixels and do not imply unique allocations.
+Size inventories separately measure retained artwork/models/provenance (`assets/`), runtime assets (`public/assets/`) and the built deployment (`dist/`). They overlap in content and should not be added together. Sizes are logical bytes, not filesystem allocation; the deployment includes source maps but excludes its local `.build-manifest.json` receipt. JS/CSS gzip sizes are independent compression estimates, not measured network transfers. Atlas memory is width × height × 4 RGBA bytes, compared with the [256 MiB budget](PERFORMANCE.md#atlas-budget) recorded by the baker in `assets/derived.json`. Frame references may share deduplicated pixels and do not imply unique allocations.
 
 `npm run stats` refreshes reports; running `node scripts/stats.mjs` directly only summarizes existing build/coverage data, which may be stale. A failed run may leave reports from an earlier successful run. Normal `npm test` and `npm run check` keep their existing behavior and do not collect coverage.
 

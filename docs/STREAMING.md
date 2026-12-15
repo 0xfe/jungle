@@ -44,7 +44,7 @@ Default budgets:
 - **256 resident chunks / 4,096 resident tiles**, independent of byte pressure.
 - **12 chunks maximum Chebyshev distance** from the active-region center for unpinned entries.
 - **144 active chunks maximum**; camera scale has a lower bound so oversized displays/zoom cannot request an unbounded active region. Normal views usually need much less.
-- Atlas cap **64 MiB decoded**, shared by the entire world; device pixel ratio capped at **2 for WebGL / 1 for Canvas**. Canvas tint regions have a separate **8 MiB / 512-entry** cap.
+- The entire world shares one atlas with a [256 MiB decoded limit](PERFORMANCE.md#atlas-budget). Device pixel ratio is capped at **2 for WebGL / 1 for Canvas**. Canvas tint regions have a separate **8 MiB / 512-entry** cap.
 
 Active chunks are pinned. An impossible budget throws explicitly instead of silently exceeding capacity or discarding a visible chunk. `ChunkCache` evicts before admitting a new record. Buffers for rendering are retained and grow only to the largest submitted scene, itself bounded by the viewport/active limits. Cardinality counters take a fixed 8 KiB total. These are managed-resource policies, not an assertion that the JavaScript engine or graphics driver uses exactly those bytes.
 

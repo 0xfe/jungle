@@ -30,6 +30,7 @@ export class VolcanicWildlifeAgent implements Agent {
   constructor(public animal:VolcanicAnimal,readonly volcano:Volcano,template?:Uint8Array){this.template=template??VolcanicWildlifeAgent.registry.encode([animal]);this.dangerSeed=[...animal.id].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,0);}
   get id(){return this.animal.id;}
   get kind(){return this.animal.kind;}
+  get state(){return this.animal.state;}
   get x(){return this.animal.x;} get y(){return this.animal.y;}
   get size(){return this.animal.size;}
   get speed(){return this.phase==='alive'?this.animal.speed:undefined;}

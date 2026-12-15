@@ -1,3 +1,4 @@
+/** Build-time clip trimming, pixel deduplication and bounded atlas packing. */
 import { createHash } from 'node:crypto';
 import type { PixelImage, Region, SpriteFrames } from '../render';
 /** Build-only sprite input. Anchors are measured in the untrimmed logical canvas. */
@@ -29,31 +30,14 @@ export function trimClip(sprite: BakeSprite): BakeSprite {
   }) };
 }
 
-/** Deterministic shelf packer, one-pixel transparent gutters, exact RGBA frame deduplication. */
-export function packAtlas(inputs: BakeSprite[], width = 2048, maxHeight = 2048): PackedAtlas {
-  const sprites = inputs.map(trimClip);
-  const unique = new Map<string, { image: PixelImage; region: Region }>();
-  // Build-time piece interning shares image objects; hash each immutable image once.
-  const imageKeys=new WeakMap<PixelImage,string>();
-  const keys = new Map<string, string[]>();
-  for (const s of sprites) {
-    if (keys.has(s.id)) throw new Error(`Duplicate sprite ID: ${s.id}`);
-    keys.set(s.id, s.frames.map(image => {
-      let hash=imageKeys.get(image);
-      if(!hash){hash=`${image.width}x${image.height}:${createHash('sha256').update(image.data).digest('hex')}`;imageKeys.set(image,hash);}
-      if (!unique.has(hash)) unique.set(hash, { image, region: { x: 0, y: 0, width: image.width, height: image.height } });
-      return hash;
-    }));
-  }
-  const ordered = [...unique.values()].sort((a, b) => b.image.height - a.image.height || b.image.width - a.image.width);
+/** Reassign every region on each attempt, without allocating the RGBA page. */
+function placeFrames(ordered: { image: PixelImage; region: Region }[], width: number): number {
   const shelves:{x:number;y:number;height:number}[]=[];
   // Shorter frames leave usable rectangles beneath them in a taller shelf.
   // Reclaim those gaps without rotating artwork or changing the gutter contract.
   const gaps:{x:number;y:number;width:number;height:number}[]=[];
-  let bottom=2,occupiedPixels=1;
+  let bottom=2;
   for(const {image,region} of ordered){
-    if(image.width+4>width)throw new Error('Sprite exceeds atlas width');
-    occupiedPixels+=image.width*image.height;
     let gapIndex=-1,gapWaste=Infinity;
     for(let i=0;i<gaps.length;i++){
       const gap=gaps[i]!,waste=gap.width*gap.height-image.width*image.height;
@@ -79,7 +63,44 @@ export function packAtlas(inputs: BakeSprite[], width = 2048, maxHeight = 2048):
     if(shelf.height-image.height>1)gaps.push({x:shelf.x,y:shelf.y+image.height+1,width:image.width,height:shelf.height-image.height-1});
     shelf.x+=image.width+1;
   }
-  const height=Math.ceil(bottom/4)*4;
+  return Math.ceil(bottom / 4) * 4;
+}
+
+/** Deterministic shelf packer, one-pixel transparent gutters, exact RGBA frame deduplication. */
+export function packAtlas(inputs: BakeSprite[], width = 2048, maxHeight = 2048, preferredSide?: number): PackedAtlas {
+  const sprites = inputs.map(trimClip);
+  const unique = new Map<string, { image: PixelImage; region: Region }>();
+  // Build-time piece interning shares image objects; hash each immutable image once.
+  const imageKeys=new WeakMap<PixelImage,string>();
+  const keys = new Map<string, string[]>();
+  for (const s of sprites) {
+    if (keys.has(s.id)) throw new Error(`Duplicate sprite ID: ${s.id}`);
+    keys.set(s.id, s.frames.map(image => {
+      let hash=imageKeys.get(image);
+      if(!hash){hash=`${image.width}x${image.height}:${createHash('sha256').update(image.data).digest('hex')}`;imageKeys.set(image,hash);}
+      if (!unique.has(hash)) unique.set(hash, { image, region: { x: 0, y: 0, width: image.width, height: image.height } });
+      return hash;
+    }));
+  }
+  const ordered = [...unique.values()].sort((a, b) => b.image.height - a.image.height || b.image.width - a.image.width);
+  let occupiedPixels = 1; // Reserved white texel.
+  let minWidth = 0;
+  for (const { image } of ordered) {
+    occupiedPixels += image.width * image.height;
+    minWidth = Math.max(minWidth, image.width + 4);
+  }
+  if (minWidth > width) throw new Error('Sprite exceeds atlas width');
+
+  // Try a smaller device-compatible page before committing to a wide texture.
+  // Only shelf coordinates are recomputed. Hashes, pixels and clip keys are shared.
+  let height: number;
+  if (preferredSide && preferredSide < width && preferredSide <= maxHeight && minWidth <= preferredSide) {
+    height = placeFrames(ordered, preferredSide);
+    if (height <= preferredSide) width = preferredSide;
+    else height = placeFrames(ordered, width);
+  } else {
+    height = placeFrames(ordered, width);
+  }
   if (height > maxHeight) throw new Error(`Atlas requires ${width} × ${height}; budget is ${width} × ${maxHeight}. Split pages or review frames.`);
   const data = new Uint8Array(width * height * 4); data.fill(255, 0, 4);
   for (const { image, region } of ordered) for (let row = 0; row < image.height; row++)
