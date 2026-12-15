@@ -1,3 +1,4 @@
+/** Volcano sites, art registration and flow geometry. */
 import { CONFIG } from '../config';
 import { TILE } from './geometry';
 import { clamp, hash, lerp, unproject } from '../iso/math';
@@ -38,9 +39,9 @@ export const VOLCANO_OUTLETS = [
   {x:46,y:74,width:.14,heading:1.25},
   {x:68,y:79,width:.16,heading:.6},
 ] as const;
-/** Art registration stays in the original coordinate system; texels are baked 3× denser. */
+/** Art registration stays in the original coordinate system; texels are baked 4× denser. */
 export const VOLCANO_ART_SCALE=512/104;
-export const VOLCANO_TEXEL_SCALE=3;
+export const VOLCANO_TEXEL_SCALE=4;
 export const LAVA_SEGMENTS=48;
 
 /** A permanently filled channel widens into a short, rounded terminal pool. */

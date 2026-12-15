@@ -1,3 +1,4 @@
+/** Plantigrade bear with articulated paws, rising and sampled stops. */
 import { BEAR_SETTLE_SAMPLES,bearFoot } from '../../src/jungle/bear-motion';
 import { restingPose } from './repose';
 import { bone, ellipsoid, type Mesh, type RGB, type V3 } from '../../src/iso/bake/mesh';
@@ -53,7 +54,7 @@ export function blackBearMesh(clip:string,p:number,form=0):Mesh {
   const side=i<2?-1:1,front=i%2===1,step=bearFoot(p,i,running),fore=moving?step.fore:0,lift=moving?step.lift:0;
   const x=front?.36:-.4;
   const t=settle?Math.max(0,Math.min(1,progress*1.6-i*.2)):0,u=smooth(t);
-  let foot:V3=[x+fore*(1-u),side*.22,.045+lift*(1-u)+(settle?Math.sin(t*Math.PI)*.055:0)],knee:V3=[x+fore*.4*(1-u)+(front?.025:-.035),side*.225,.27+lift*.3*(1-u)];
+  let foot:V3=[x+fore*(1-u),side*.22,.045+lift*(1-u)+(settle?Math.sin(t*Math.PI)*.055:0)],knee:V3=[x+fore*.4*(1-u)+(front?.025:-.035)+(front?1:-1)*lift*.56*(1-u),side*.225,.27+lift*.44*(1-u)];
   if(rest.amount){
    foot=[foot[0]+((front?.65:-.44)-foot[0])*rest.amount,side*(.22+.10*rest.amount),foot[2]];
    knee=[knee[0],side*.29,knee[2]+(.075-knee[2])*rest.amount];
@@ -67,6 +68,7 @@ export function blackBearMesh(clip:string,p:number,form=0):Mesh {
    knee=[hip[0]+.22*upright,side*.23,.27+upright*.64];
   }
   if(playing&&front&&side<0){foot=[foot[0]+play*.22,foot[1]+play*.055,foot[2]+play*.13];knee=[knee[0]+play*.08,knee[1],knee[2]+play*.035];}
+  ellipsoid(m,knee,[.068,.063,.082],fur,undefined,undefined,7,4);
   bone(m,hip,knee,.091,fur);bone(m,knee,foot,.07,fur);
   ellipsoid(m,[foot[0]+.035,foot[1],foot[2]],[.11,.077,.05],paw);
   for(let j=-1;j<=1;j++)bone(m,[foot[0]+.11,foot[1]+j*.035,foot[2]],[foot[0]+.14,foot[1]+j*.035,foot[2]-.013],.008,[158,151,128]);

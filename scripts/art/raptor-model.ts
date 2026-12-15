@@ -1,11 +1,13 @@
-import { smooth,transformMesh } from './pose-tools';
+/** Folding wings, steering tail and ground poses for the raptors. */
+import { birdPose,birdWing,smooth,transformMesh } from './pose-tools';
 import {bone,ellipsoid,type Mesh,type RGB,type V3} from '../../src/iso/bake/mesh';
 const TAU=Math.PI*2;
 /** Large articulated wings, distinct pointed hawk / broad fingered vulture silhouettes. */
 export function raptorMesh(kind:'hawk'|'vulture',clip:string,p:number,form=0):Mesh {
  const m:Mesh=[],vulture=kind==='vulture',ground=clip==='forage'||clip==='rest'?1:clip==='takeoff'?smooth(1-p):clip==='land'?smooth(p):0,dive=clip==='dive';
  const brown:RGB=vulture?(form?[101,88,69]:[68,61,48]):form?[153,124,85]:[131,85,47],dark:RGB=[39,38,33],cream:RGB=[220,207,164];
- const bodyZ=.34+ground*.12,flap=['takeoff','land'].includes(clip)?-.8*ground:ground?-.8:dive?Math.sin(p*Math.PI)*.18:Math.sin(p*TAU)*.7;
+ const pose=birdPose(clip,p);
+ const bodyZ=.34+ground*.12-pose.stroke*.018;
  ellipsoid(m,[0,0,bodyZ],[.42,.21,.25],brown,undefined,n=>n[2]<0?cream:brown);
  const peck=clip==='forage'?(1-Math.cos(p*TAU))*.5:0;
  const head:V3=[.38+peck*.13,0,(vulture?.65:.53)-peck*.48];
@@ -16,18 +18,13 @@ export function raptorMesh(kind:'hawk'|'vulture',clip:string,p:number,form=0):Me
  bone(m,[head[0]+.22,0,head[2]-.02],[head[0]+.22,0,head[2]-.09],.018,dark);
  for(const side of [-1,1]){
   ellipsoid(m,[head[0]+.05,side*.094,head[2]+.03],[.02,.012,.022],dark);
-  const wrist:V3=[-.12,side*(.8-.6*ground)*(dive?1-Math.sin(p*Math.PI)**2*.55:1),.40+flap*(.32-.24*ground)];
-  bone(m,[.12,side*.12,.43],wrist,.11,brown);
-  for(let i=0;i<6;i++){
-   const tip:V3=[-.40-i*.055,wrist[1]+side*(.025*ground+((vulture?.32:.23)+form*.035-i*.025)*(1-ground)),wrist[2]-.06-i*.025];
-   bone(m,[wrist[0]+.06-i*.04,wrist[1],wrist[2]],tip,.035,i%2?brown:dark);
-  }
-  const foot:V3=[-.10+.20*ground,side*.10,.18-.145*ground];
+  birdWing(m,side,pose,(vulture?1.08:.98)+form*.035,bodyZ+.07,brown,dark,true);
+  const foot:V3=[.10-.20*pose.tuck,side*.10,.024+.156*pose.tuck];
   bone(m,[-.06,side*.10,.25],foot,.025,[168,139,64]);
   for(const toe of [-1,0,1])bone(m,foot,[foot[0]+.08,foot[1]+toe*.03,foot[2]-.01],.012,dark);
  }
- for(let i=-2;i<=2;i++)bone(m,[-.28,i*.03,.29],[-.70,i*.065,.20],.038,i%2?cream:brown);
- if(dive){const pitch=-Math.sin(p*TAU)*.65,c=Math.cos(pitch),s=Math.sin(pitch);transformMesh(m,([x,y,z])=>[x*c-(z-.3)*s,y,.3+x*s+(z-.3)*c]);}
+ for(let i=-2;i<=2;i++)bone(m,[-.28,i*.03,.29],[-.70,i*(.042+.023*pose.open),.20-pose.stroke*.055],.038,i%2?cream:brown);
+ if(dive){const pitch=-Math.sin(p*TAU)*.65,c=Math.cos(pitch),s=Math.sin(pitch);transformMesh(m,([x,y,z])=>[x*c-(z-.3)*s,y,.3+x*s+(z-.3)*c],([x,y,z])=>[x*c-z*s,y,x*s+z*c]);}
  return m;
 }
 /** A small weathered rib cage and hide; static authored scenery, never a kill effect. */

@@ -17,6 +17,16 @@ Use primary natural-history references where behavior is uncertain. Keep artisti
 - Give feeding, standing and lying transitions shared endpoints. Reverse compatible transitions when useful. Avoid abruptly snapping a lowered head, extending zombie-like arms, resetting stride mid-step or moving a planted root during a state change. Preserve previous samples and interpolate world position/heading/gait at the fixed-clock alpha.
 - Preserve readable texture and features at 100% and close zoom: face/muzzle, ears/eyes, paws or hooves, body proportions and species-specific markings. Bake at useful pixel resolution with nearest-neighbor sampling and clip-union anchors. No per-frame independent trimming or blurry image crossfades.
 
+### Checking the baked motion
+
+Run `npm run test:focus -- tests/animal-kinematics.test.ts` while editing a rig. This checks vertices and motion curves directly in Node, before packing pixels. For a larger change, add `tests/animal-transitions.test.ts` to compare registered endpoint pixels. Run `tests/animal-margins.test.ts` in the background once shapes stabilize. It visits every form and pose.
+
+- **Feet.** In `scripts/art/gait.ts`, excursion is the distance a foot travels in model space during stance. Divide excursion by the stance fraction to get a full stride. The swing matches the stance velocity at release and touchdown. Squared sine lift keeps vertical speed zero at both contacts. The bear has its own sampled stopping poses in `src/jungle/bear-motion.ts`.
+- **Flight.** In `scripts/art/pose-tools.ts`, the elbow and wrist fold on recovery while the feather tips lag. The toucan's toes hold still from landing frame 12 through 15. Check both the toe geometry and the world support with `tests/toucan-contact.test.ts`. The two opposed pairs on toucans and parrots follow the [San Diego Zoo toe arrangement](https://animals.sandiegozoo.org/animals/toucan).
+- **Swimming.** The bend grows behind the head and follows the spine through the tail. Koi and fish bend sideways and whales vertically, following [Whale and Dolphin Conservation's description of fluke motion](https://uk.whales.org/whales-dolphins/why-do-whale-and-dolphin-tails-go-up-and-down/). The shader needs the deformed surface normals for highlights to follow the bend.
+
+The timing and angles are artistic choices for silhouette readability. In a slow loop, check the transition between the last frame and the first. In a world view, also follow one contacting foot against a fixed patch of ground.
+
 ## Individual variety and ecology
 
 Normally provide multiple structural forms with full compatible action sets. A single well-articulated rig can instead use visibly distinct authored palettes/markings or shared feature components, especially when the species silhouette should remain consistent. Tiny brightness differences are not enough. Adults must vary in size; young use parent-relative proportions/scale where appropriate. Traits stay seeded and stable through sleeping and checkpoints, with shared immutable art rather than per-animal textures.

@@ -1,3 +1,4 @@
+/** Lossless browser delivery and retained artifact checks. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp,rm,writeFile } from 'node:fs/promises';
@@ -14,8 +15,11 @@ test('delivery manifest preserves every region, timing index, group and metadata
  const packed=packRuntimeAtlas(atlas),bytes=gzipSync(JSON.stringify(packed));
  const restored=decodeRuntimeAtlas(JSON.parse(gunzipSync(bytes)));
  assert.deepEqual(restored,atlas);assert.equal(restored.sprites.one.frames[0],restored.sprites.two.frames[0]);assert.equal(packed.regions.length,8);
+ assert.equal(packed.layouts.length,1);
+ assert.equal(restored.sprites.one.anchor,restored.sprites.two.anchor);
+ assert.throws(()=>decodeRuntimeAtlas({...packed,layouts:[]}),/Invalid atlas layout/);
  const browser=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();assert.deepEqual(decodeRuntimeAtlas(browser),atlas);
- const corrupt=structuredClone(packed);corrupt.sprites[0][5]=[99];assert.throws(()=>decodeRuntimeAtlas(corrupt),/Invalid atlas region/);
+ const corrupt=structuredClone(packed);corrupt.sprites[0][2]=[99];assert.throws(()=>decodeRuntimeAtlas(corrupt),/Invalid atlas region/);
  assert.throws(()=>decodeRuntimeAtlas({...packed,format:'future'}),/Unsupported/);
 });
 

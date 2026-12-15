@@ -1,4 +1,5 @@
 /** Spacecraft motion, crew, rendering and asset coverage. */
+import { testAtlas } from './atlas-fixture';
 import { SHIP_SPIN_FRAMES, SHIP_BANK_FRAMES, SHIP_LIGHT_FRAMES, shipFlightFrame } from '../src/jungle/space-animation';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -94,37 +95,37 @@ test('rare candidates are deterministic and species-local; real encounters sleep
 test('visitor rigs keep transparent margins, fit the shared atlas and compose registered crew sprites',async()=>{
   const baked=bakeSpaceVisitors(2);
   const assemble=(id:string,frame=0)=>{
-    const data=new Uint8Array(88*80*4),parts=baked.filter(s=>s.id.startsWith(`${id}:tile:`));assert.ok(parts.length,id);
-    for(const s of parts){const f=s.frames[frame%s.frames.length]!,x=44-s.anchor[0],y=59-s.anchor[1];
-      for(let row=0;row<f.height;row++)data.set(f.data.subarray(row*f.width*4,(row+1)*f.width*4),((y+row)*88+x)*4);
+    const data=new Uint8Array(112*100*4),parts=baked.filter(s=>s.id.startsWith(`${id}:tile:`));assert.ok(parts.length,id);
+    for(const s of parts){const f=s.frames[frame%s.frames.length]!,x=56-s.anchor[0],y=74-s.anchor[1];
+      for(let row=0;row<f.height;row++)data.set(f.data.subarray(row*f.width*4,(row+1)*f.width*4),((y+row)*112+x)*4);
     }
-    return {width:88,height:80,data};
+    return {width:112,height:100,data};
   };
   for(const kind of SPACE_KINDS)for(let d=0;d<8;d++){
     const image=assemble(`ship-${kind}-${d}`),delta=assemble(`ship-${kind}-hatch-${d}`),combined=image.data.slice();
     for(let i=0;i<combined.length;i+=4)if(delta.data[i+3])combined.set(delta.data.subarray(i,i+4),i);
-    const full=bakeMesh(spacecraftMesh(kind,true),d/8*Math.PI*2,{width:88,height:80,anchor:[44,59],scale:18});
+    const full=bakeMesh(spacecraftMesh(kind,true),d/8*Math.PI*2,{width:112,height:100,anchor:[56,74],scale:22.5});
     assert.deepEqual(combined,full.data,'registered hull/hatch tiles reconstruct the exact open mesh');
     for(let phase=0;phase<SHIP_LIGHT_FRAMES;phase++){
       const light=assemble(`ship-${kind}-lights-${d}`,phase),lit=image.data.slice();
       for(let i=0;i<lit.length;i+=4)if(light.data[i+3])lit.set(light.data.subarray(i,i+4),i);
-      assert.deepEqual(lit,bakeMesh(spacecraftMesh(kind,false,phase),d/8*Math.PI*2,{width:88,height:80,anchor:[44,59],scale:18}).data);
+      assert.deepEqual(lit,bakeMesh(spacecraftMesh(kind,false,phase),d/8*Math.PI*2,{width:112,height:100,anchor:[56,74],scale:22.5}).data);
     }
   }
   for(const kind of SPACE_KINDS)for(let d=0;d<(kind==='scout'?8:1);d++)for(let frame=0;frame<(kind==='scout'?SHIP_BANK_FRAMES:SHIP_SPIN_FRAMES);frame++){
     const image=assemble(`ship-${kind}-flight${kind==='scout'?`-${d}`:''}`,frame);
     const heading=kind==='scout'?d/8*Math.PI*2:frame/SHIP_SPIN_FRAMES*Math.PI*2;
     const bank=kind==='scout'?Math.sin(frame/SHIP_BANK_FRAMES*Math.PI*2)*.12:0;
-    assert.deepEqual(image,bakeMesh(spacecraftMesh(kind,false,frame%SHIP_LIGHT_FRAMES,bank),heading,{width:88,height:80,anchor:[44,59],scale:18}),'flight tiles exactly reconstruct the full posed model');
-    for(let x=0;x<88;x++)assert.ok(!image.data[x*4+3]&&!image.data[((79*88)+x)*4+3]);
-    for(let y=0;y<80;y++)assert.ok(!image.data[(y*88)*4+3]&&!image.data[(y*88+87)*4+3]);
+    assert.deepEqual(image,bakeMesh(spacecraftMesh(kind,false,frame%SHIP_LIGHT_FRAMES,bank),heading,{width:112,height:100,anchor:[56,74],scale:22.5}),'flight tiles exactly reconstruct the full posed model');
+    for(let x=0;x<112;x++)assert.ok(!image.data[x*4+3]&&!image.data[((99*112)+x)*4+3]);
+    for(let y=0;y<100;y++)assert.ok(!image.data[(y*112)*4+3]&&!image.data[(y*112+111)*4+3]);
   }
   for(const sprite of baked.filter(s=>s.id.startsWith('alien-')))for(const frame of sprite.frames){
     const alpha=(x:number,y:number)=>frame.data[(y*frame.width+x)*4+3];
     for(let x=0;x<frame.width;x++)assert.ok(!alpha(x,0)&&!alpha(x,frame.height-1),sprite.id);
     for(let y=0;y<frame.height;y++)assert.ok(!alpha(0,y)&&!alpha(frame.width-1,y),sprite.id);
   }
-  const atlas=JSON.parse(await readFile('public/assets/jungle.json','utf8'));
+  const atlas=testAtlas();
   assert.ok(atlas.width*atlas.height*4<=64*1024*1024);
   const derived=JSON.parse(await readFile('assets/derived.json','utf8'));
   // A pose edit changes pixels. An agent decision must leave the bake reusable.

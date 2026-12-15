@@ -1,3 +1,5 @@
+/** Shoreline and river rigs with recovery strokes, planted steps and waterline clipping. */
+import { plantedStep } from './gait';
 import { waterline } from './megafauna-model';
 import { smooth,transformMesh } from './pose-tools';
 import { feedingBlend } from './pose-tools';
@@ -31,9 +33,14 @@ export function riverAnimalMesh(kind:string,clip:string,p:number,form=0):Mesh {
     for(const side of [-1,1]){
       ellipsoid(m,[.47,side*.095,.325],[.055,.043,.045],skin);ellipsoid(m,[.49,side*.122,.335],[.018,.012,.019],[231,187,62]);
       for(let i=0;i<2;i++){
-        const phase=(p+i*.5+(side>0?.5:0))%1,stance=.62,s=phase<stance?.5-phase/stance:-.5+(phase-stance)/(1-stance);
-        const x=(i?.32:-.3),foot:V3=[x+(moving?s*.58:0),side*.34,swim?.15:.03];
-        bone(m,[x,side*.13,.22],[x-.12,side*.27,.15],.045,skin);bone(m,[x-.12,side*.27,.15],foot,.027,skin);
+        const phase=p+i*.5+(side>0?.5:0);
+        const {fore,lift}=plantedStep(phase,.62,moving?.58:0,moving?.068:0);
+        const x=i?.32:-.3;
+        const foot:V3=[x+(swim?-.19:fore),side*(swim?.225:.34),swim?.15:.023+lift];
+        const knee:V3=[x-.10+(swim?0:fore*.35),side*.27,.15+lift*.36];
+        bone(m,[x,side*.13,.22],knee,.045,skin);
+        bone(m,knee,foot,.027,skin);
+        ellipsoid(m,foot,[.06,.036,.023],ridge,undefined,undefined,7,4);
       }
     }
     let tail:V3=[-.43,0,.22];
@@ -63,19 +70,24 @@ export function riverAnimalMesh(kind:string,clip:string,p:number,form=0):Mesh {
   }
   for(let i=0;i<4;i++){
     const side=i<2?-1:1,front=i%2===1,phase=(p+(run?[0,.48,.08,.56]:[0,.25,.5,.75])[i]!)%1;
-    const stance=run?.38:boar?.65:squirrel?.60:.62,u=Math.max(0,(phase-stance)/(1-stance));
-    const excursion=run?.50:boar?.45:squirrel?.50:.46,fore=moving?(phase<stance?.5-phase/stance:-.5+u*u*(3-2*u))*excursion:0;
-    const x=(front?1:-1)*length*.65,foot:V3=[x+fore,side*width*.82,swim?.15:.025+(moving?Math.sin(u*Math.PI)*.07:0)];
-    bone(m,[x,side*width*.6,height],foot,squirrel?.023:boar?.046:.036,fur);ellipsoid(m,foot,[.055,.035,.025],dark);
+    const stance=run?.38:boar?.65:squirrel?.60:.62;
+    const excursion=run?.50:boar?.45:squirrel?.50:.46;
+    const {fore,lift}=plantedStep(phase,stance,moving?excursion:0,moving?(run?.112:.07):0);
+    const x=(front?1:-1)*length*.65,thickness=squirrel?.028:boar?.058:.039;
+    const foot:V3=[x+fore,side*width*.82,swim?.12+lift:.025+lift];
+    const knee:V3=[x+fore*.48+(front?1:-1)*(.037+lift*.49),side*width*.86,height*.52+lift*.45];
+    bone(m,[x,side*width*.6,height+bob],knee,thickness,fur);
+    bone(m,knee,foot,thickness*.76,fur);
+    ellipsoid(m,foot,[.055,.035,.025],dark);
   }
   if(squirrel){
     let tail:V3=[-.2,0,.27];
-    for(let i=1;i<=6;i++){const t=i/6,to:V3=[-.22-Math.sin(t*Math.PI*.85)*.27,(moving?wave:0)*.035,.27+t*.55];bone(m,tail,to,.07+Math.sin(t*Math.PI)*.045,fur);tail=to;}
-    ellipsoid(m,[-.28,0,.72],[.13,.12,.16],[188,114,54]);
+    for(let i=1;i<=6;i++){const t=i/6,to:V3=[-.22-Math.sin(t*Math.PI*.85)*.27,(moving?Math.sin(p*TAU-t*1.8)*t:0)*.079,.27+t*.55];bone(m,tail,to,.07+Math.sin(t*Math.PI)*.045,fur);tail=to;}
+    ellipsoid(m,[-.28,tail[1],.72],[.13,.12,.16],[188,114,54]);
   }else if(boar){
-    for(let i=0;i<8;i++)bone(m,[-.35+i*.09,0,.70],[-.38+i*.09,0,.79],.018,dark);
+    for(let i=0;i<8;i++)bone(m,[-.35+i*.09,0,.70+bob],[-.38+i*.09,0,.79+bob],.018,dark);
     bone(m,[-.44,0,.51],[-.61,wave*.025,.60],.015,fur);
-  }else ellipsoid(m,[-.53,wave*.03,.095],[form?.28:.25,form?.115:.13,.035],[72,65,46]);
+  }else ellipsoid(m,[-.53,wave*(swim?.09:.03),.095+(swim?Math.cos(p*TAU)*.027:0)],[form?.28:.25,form?.115:.13,.035],[72,65,46]);
   // Climb around the planted rear feet: head points up/down without changing the root.
   if(climb){const sign=clip==='descend'?-1:1;transformMesh(m,([x,y,z])=>[-z*.7,y,sign*x+.43],([x,y,z])=>[-z,y,sign*x]);}
   return swim?waterline(m,.17):m;

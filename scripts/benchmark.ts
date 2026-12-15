@@ -1,10 +1,11 @@
+/** Measure headless scene construction and indexed vertex upload preparation. */
 import { SPACE_KINDS } from '../src/jungle/ecology';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { InfiniteWorld } from '../src/jungle/infinite';
 import { cameraBounds, composeInfinite } from '../src/jungle/infinite-scene';
 import { TerrainKind } from '../src/jungle/terrain';
 import type { AtlasManifest } from '../src/jungle/scene';
-import { writeQuads } from '../src/iso/batch';
+import { FLOATS_PER_QUAD, writeQuads } from '../src/iso/batch';
 const atlas: AtlasManifest = JSON.parse(await readFile('public/assets/jungle.json', 'utf8'));
 const results = [];
 const stats = (values: number[]) => { values.sort((a, b) => a - b); return { median: +values[Math.floor(values.length * .5)]!.toFixed(3), p95: +values[Math.floor(values.length * .95)]!.toFixed(3), max: +values.at(-1)!.toFixed(3) }; };
@@ -20,7 +21,7 @@ for (const scenario of ['forest', 'outer-forest', 'wide-rain', 'travel', 'volcan
     if(scenario==='spacecraft'&&frame===0)for(const kind of SPACE_KINDS)world.callSpacecraft(view.cameraX,view.cameraY,kind);
     world.update(1 / 60); const t2 = performance.now();
     const scene = composeInfinite(world, atlas, view, .5); const t3 = performance.now();
-    if (buffer.length < scene.commands.length * 48) buffer = new Float32Array(scene.commands.length * 96);
+    if (buffer.length < scene.commands.length * FLOATS_PER_QUAD) buffer = new Float32Array(scene.commands.length * FLOATS_PER_QUAD * 2);
     writeQuads(scene.commands, atlas.width, atlas.height, buffer); const t4 = performance.now();
     quads = Math.max(quads, scene.commands.length);
     if (frame >= 120) { stream.push(t1 - t0); simulation.push(t2 - t1); composition.push(t3 - t2); encoding.push(t4 - t3); }

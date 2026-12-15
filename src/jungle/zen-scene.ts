@@ -1,3 +1,6 @@
+/** Registered sanctuary scenery and resident poses. */
+import { emptyFrame } from './atlas-parts';
+import { drawWildlifeShadow } from './wildlife-shadow';
 import { ZEN_TEMPLE, ZEN_BELLS } from './zen-layout';
 import { lerp, hash } from '../iso/math';
 import { rootedQuad } from '../iso/sprite-geometry';
@@ -11,10 +14,13 @@ export function composeZen(world:InfiniteWorld,atlas:AtlasManifest,commands:Draw
  const globalTime=lerp(world.previousTime,world.time,alpha);
  const draw=(id:string,name:string,x:number,y:number,size:number,phase:number,layer=2,opacity=1,lift=0,lean=0,tint:number|[number,number,number]=255,depth=x+y)=>{
   const parts=atlas.zenParts?.[name]??[name];
+  const point=screen(x,y,world.heightAt(x,y)+lift),z=scale*size;
   for(const [part,key] of parts.entries()){
   const s=atlas.sprites[key];if(!s)throw new Error(`Missing sanctuary sprite: ${name}. Run npm run assets.`);
-  const point=screen(x,y,world.heightAt(x,y)+lift),z=scale*size,corners=rootedQuad(point,s.width,s.height,s.anchor,z,z,lean),box=quadBounds(corners);
-  if(visible(box,width,height))commands.push({...box,corners,id:`${id}:${part}`,layer,depth,region:s.frames[((Math.floor(phase)%s.frames.length)+s.frames.length)%s.frames.length],color:[...(typeof tint==='number'?[255,tint,tint] as const:tint),Math.round(opacity*255)]});
+  const region=s.frames[((Math.floor(phase)%s.frames.length)+s.frames.length)%s.frames.length]!;
+  if(part && emptyFrame(atlas,region))continue;
+  const corners=rootedQuad(point,s.width,s.height,s.anchor,z,z,lean),box=quadBounds(corners);
+  if(visible(box,width,height))commands.push({...box,corners,id:`${id}:${part}`,layer,depth,region,color:[...(typeof tint==='number'?[255,tint,tint] as const:tint),Math.round(opacity*255)]});
   }
  };
  const glint=(id:string,x:number,y:number,z:number,w:number,opacity:number,color:[number,number,number])=>{const p=screen(x,y,world.heightAt(x,y)+z);commands.push({id,x:p.x-w*scale/2,y:p.y,width:w*scale,height:scale,color:[...color,Math.round(opacity*255)],layer:1.3,depth:x+y});};
@@ -62,6 +68,12 @@ export function composeZen(world:InfiniteWorld,atlas:AtlasManifest,commands:Draw
    const d=((Math.round(p.heading/(Math.PI*2)*8)%8)+8)%8;
    const wet=(world.tileAt(p.x,p.y)?.materialAt(p.x,p.y)??0)>=4;
    const action=c.kind==='monk'?(c.state===2?'sit':c.state===3?'water':c.speed>.002?'walk':'idle'):c.kind==='koi'?(c.state===2?'feed':'swim'):c.kind==='pelican'?(c.state===2?'dip':c.state===1?'settle':'swim'):c.state===2?'dip':[1,4].includes(c.state)?'preen':!wet?'walk':'swim';
+   const mask=atlas.sprites.shadow?.frames[0];
+   if(mask&&!wet&&c.kind!=='koi'&&p.visibility>.95&&!(c instanceof ZenMonkAgent&&c.lift>0)){
+    const sky=world.climate.at(globalTime);
+    drawWildlifeShadow({screen,commands,width,height,scale,mask,light:sky.light,dusk:sky.dusk},
+      {id:c.id,kind:c.kind,x:p.x,y:p.y,size:c.size,heading:p.heading,resting:action==='sit'});
+   }
    const oneShot=['dip','preen','feed','settle'].includes(action);
    const phase=c instanceof PondResident?(oneShot?lerp(c.previousAction,c.actionPhase,alpha)*23:p.gait*(action==='walk'?24:16)):(action==='walk'?p.gait*12:p.clock*2);
    draw(c.id,`zen-${c.kind}${c.kind!=='monk'&&c.variant?`-form${c.variant}`:''}-${action}-${d}`,p.x,p.y,c.kind==='monk'?1.25:1.15*c.size,phase,c.kind==='koi'?.95:2,c.kind==='koi'?.84:p.visibility,c instanceof ZenMonkAgent?lerp(c.previousLift,c.lift,alpha):Math.sin(p.clock*1.7+c.index)*.3,0,c.kind==='monk'?[255,236,218][c.variant]:255,c instanceof ZenMonkAgent&&c.route?Math.max(p.x+p.y,s.x+s.y+ZEN_TEMPLE.rootX+ZEN_TEMPLE.rootY+.02):p.x+p.y);

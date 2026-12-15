@@ -1,3 +1,4 @@
+/** Motion, rig margins, atlas packing and vertex layout regressions. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, updateWorld } from '../src/jungle/world';
@@ -11,6 +12,10 @@ import { writeQuads } from '../src/iso/batch';
 test('deer take the shortest turn, stay planted while turning, and then walk forward', () => {
   assert.ok(Math.abs(angleDelta(turnToward(TAU - .1, .1, .15), .05)) < 1e-10);
   const world = createWorld(); const d = world.deer[0]!;
+  // Keep a clear turning lane. The default second deer is only .30 tiles
+  // ahead of this artificial starting point, inside its clearance radius.
+  world.deer = [d];
+  world.plants = [];
   Object.assign(d, { x: 1.1, y: 1.55, target: { x: 1.55, y: 1.55 }, heading: Math.PI, state: 'turn', timer: 3, gait: 0 });
   let ticks = 0;
   while (d.state === 'turn' && ticks < 200) {
@@ -98,12 +103,12 @@ test('atlas packing trims once per clip, deduplicates identical frames, and enfo
 });
 
 test('retained quad writer encodes UV, alpha, mirroring and positions without reallocating', () => {
-  const vertices = new Float32Array(48);
+  const vertices = new Float32Array(32);
   const count = writeQuads([{ id: 'test', layer: 0, depth: 0, x: 10, y: 20, width: 30, height: 40,
     region: { x: 8, y: 16, width: 8, height: 16 }, color: [255, 0, 128, 255], flip: true }], 64, 64, vertices);
-  assert.equal(count, 48); assert.deepEqual([...vertices.slice(0, 4)], [10, 20, .25, .25]);
+  assert.equal(count, 32); assert.deepEqual([...vertices.slice(0, 4)], [10, 20, .25, .25]);
   assert.deepEqual([...vertices.slice(8, 12)], [40, 20, .125, .25]);
-  assert.deepEqual([...vertices.slice(40, 44)], [40, 60, .125, .5]);
+  assert.deepEqual([...vertices.slice(24, 28)], [40, 60, .125, .5]);
   assert.equal(vertices[7], 1);
 });
 
@@ -111,7 +116,7 @@ test('individual pacing, acceleration, arrival braking and run strides stay phys
   const world = createWorld();
   world.plants = []; // Use a clear dry corridor for precise kinematics.
   const deer = world.deer.slice(0, 2); world.deer = deer;
-  deer.forEach((d, i) => Object.assign(d, { x: .5, y: 2.7 + i * .25, target: { x: 2.8, y: 2.7 + i * .25 },
+  deer.forEach((d, i) => Object.assign(d, { x: .5, y: 2.4 + i * .75, target: { x: 2.8, y: 2.4 + i * .75 },
     state: 'walk', heading: 0, speed: 0, pace: i ? 1.3 : .75, tripPace: 1, gait: 0, timer: 30 }));
   for (let i = 0; i < 120; i++) {
     const before = deer.map(d => d.speed); updateWorld(world, 1 / 60);
@@ -165,4 +170,28 @@ test('atlas packing reuses vertical shelf gaps while keeping transparent gutters
   assert.equal(c.x,b.x);assert.equal(c.y,b.y+b.height+1);assert.equal(packed.image.height,16);
   for(let x=b.x;x<b.x+b.width;x++)assert.equal(packed.image.data[((b.y+b.height)*34+x)*4+3],0);
   assert.deepEqual(packAtlas(inputs,34,16).manifest,packed.manifest);
+});
+
+test('buck antlers remain connected over the entire walking loop at production density', () => {
+  const camera = { width:88, height:88, anchor:[44,66] as [number,number], scale:21 * 1.2 };
+  for (let frame=0;frame<DEER_CLIPS.walk;frame++) {
+    const mesh=deerMesh('walk',frame/DEER_CLIPS.walk);
+    for (let d=0;d<DEER_DIRECTIONS;d++) {
+      const { width, height, data }=bakeMesh(mesh,d/DEER_DIRECTIONS*TAU,camera);
+      const pixels = new Set<number>();
+      for(let i=0;i<width*height;i++)if(data[i*4+3])pixels.add(i);
+      // Margin checks above guarantee that neighboring rows cannot wrap around.
+      const first=pixels.values().next().value;
+      assert.ok(first!==undefined);
+      const queue=[first];
+      pixels.delete(first);
+      while(queue.length){
+        const center=queue.pop()!;
+        for(const step of [-width-1,-width,-width+1,-1,1,width-1,width,width+1]){
+          if(pixels.delete(center+step))queue.push(center+step);
+        }
+      }
+      assert.equal(pixels.size,0,'detached pixels in walk pose '+frame+' heading '+d);
+    }
+  }
 });

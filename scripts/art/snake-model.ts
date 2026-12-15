@@ -1,3 +1,4 @@
+/** Tapered snake meshes with a rearward traveling bend and continuous ground contact. */
 import { transformMesh } from './pose-tools';
 import { bone,ellipsoid, unit, cross, sub, type Mesh, type RGB, type V3, type Vertex } from '../../src/iso/bake/mesh';
 import { SNAKE_SUPPORT_OFFSET } from '../../src/jungle/snake-pose';
@@ -9,17 +10,19 @@ export function snakeMesh(kind:'boa'|'smallSnake',clip:string,phase:number,form=
   const t=wrapping?phase*phase*(3-2*phase):coiled?1:0;
   const length=(boa?2.5:1.55)*(form===1?1.06:form===2?.92:1),amplitude=boa?.26:.21;
   const body:RGB=(boa?[[159,137,70],[139,112,85],[175,149,95]]:[[78,145,72],[131,111,73],[79,114,151]])[form%3] as unknown as RGB,belly:RGB=boa?[224,201,130]:[200,197,98];
+  // Keep the taper close to the ground. The centerline runs from tail to head.
+  const girth=(u:number)=>(boa?.092:.062)*Math.min(1,.12+u*6)*(1-.2*Math.max(0,(u-.88)/.12));
   const center=(u:number):V3=>{
-    const x=(u-.5)*length,y=Math.sin(u*Math.PI*3-(clip==='travel'?phase*Math.PI*2:0))*amplitude*Math.sin(u*Math.PI);
+    const x=(u-.5)*length,y=Math.sin(u*Math.PI*3+(clip==='travel'?phase*Math.PI*2:0))*amplitude*Math.sin(u*Math.PI);
     const angle=u*Math.PI*3.6,coil:V3=[-SNAKE_SUPPORT_OFFSET+Math.cos(angle)*.49,Math.sin(angle)*.49,.09+u*.75];
     const bend=clip==='turnLeft'?phase:clip==='turnRight'?-phase:clip==='investigate'?Math.sin(phase*Math.PI*4)*Math.sin(phase*Math.PI)**2*.3:0;
-    return [x+(coil[0]-x)*t,y+(coil[1]-y)*t+bend*u*u*.3,.085+(coil[2]-.085)*t+(clip==='investigate'?Math.sin(phase*Math.PI)**2*u*u*.10:0)];
+    return [x+(coil[0]-x)*t,y+(coil[1]-y)*t+bend*u*u*.3,girth(u)+(coil[2]-girth(u))*t+(clip==='investigate'?Math.sin(phase*Math.PI)**2*u*u*.10:0)];
   };
   const rings:Vertex[][]=[];
   for(let i=0;i<=segments;i++){
     const u=i/segments,p=center(u),axis=unit(sub(center(Math.min(1,u+.002)),center(Math.max(0,u-.002))));
     const side=unit(cross(axis,[0,0,1])),up=unit(cross(side,axis));
-    const radius=(boa?.092:.062)*Math.min(1,.12+u*6)*(1-.2*Math.max(0,(u-.88)/.12));
+    const radius=girth(u);
     rings.push(Array.from({length:sides},(_,j)=>{
       const angle=j/sides*Math.PI*2,c=Math.cos(angle),s=Math.sin(angle);
       const normal=side.map((n,k)=>n*c+up[k]!*s) as unknown as V3;

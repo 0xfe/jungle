@@ -1,7 +1,8 @@
+/** Species-specific rigs for canopy, shoreline, savanna and open water. */
 import { plantedStep } from './gait';
 import { quietAction } from '../../src/jungle/animal-actions';
 import { activityPose,groundRestPose } from './animal-activities';
-import { feedingBlend, smooth, transformMesh } from './pose-tools';
+import { birdPose, birdWing, perchFoot, swimWave, feedingBlend, smooth, transformMesh } from './pose-tools';
 import {tigerMesh,hippoMesh,bisonMesh} from './megafauna-model';
 import { raptorMesh } from './raptor-model';
 import { zebraMesh } from './zebra-model';
@@ -31,26 +32,28 @@ export function ecologyMesh(kind:EcoKind,clip:string,p:number,form=0):Mesh {
   const body:RGB=(gull?[[229,235,224],[211,220,213],[178,161,139]]:small?[[69,189,79],[207,211,71],[67,181,190]]:king?[[27,151,189],[34,120,159],[46,161,154]]:[[219,52,39],[225,189,57],[92,174,91]])[form%3] as unknown as RGB;
   const wing:RGB=(gull?[[146,166,174],[101,123,139],[127,110,94]]:small?[[44,140,89],[87,156,72],[58,119,180]]:king?[[34,98,155],[25,76,125],[27,118,111]]:[[37,100,196],[35,119,198],[185,50,61]])[form%3] as unknown as RGB;
   const chest:RGB=gull?[245,243,223]:small?[216,211,54]:king?[236,151,55]:[239,177,45];
-  const beat=p<.42?p/.42*.5:.5+(p-.42)/.58*.5;
+  const pose=birdPose(clip,p);
   const feed=feedingBlend(clip,p),walking=clip==='walk',dive=clip==='dive';
-  const open=moving?1:clip==='takeoff'?smooth(p):clip==='land'?smooth(1-p):0;
-  const bob=wave*(moving?.012:.006),flap=moving?-Math.sin(beat*TAU):-.55*(1-open);
+  const bob=wave*(moving?.012:.006)-pose.stroke*.014;
   ellipsoid(m,[0,0,.34+bob],[.29,.14*(form===1?1.08:1),.17],body);ellipsoid(m,[.22,0,.54+bob],[.14,.12,.14],body);
   ellipsoid(m,[.18,0,.33+bob],[.12,.126,.12],chest);
   if(king||gull)bone(m,[.3,0,.54+bob],[king?.62+form*.025:.5+form*.012,0,.53+bob],king?.025:.037,gull?[224,174,55]:black);
   else{ellipsoid(m,[.35,0,.52+bob],[.085,.061,.092],cream);bone(m,[.39,0,.51+bob],[.36,0,.42+bob],.027,black);}
   for(const side of [-1,1]){
    ellipsoid(m,[.263,side*.108,.57+bob],[.028,.014,.028],gull?chest:cream);ellipsoid(m,[.274,side*.12,.57+bob],[.014,.011,.017],black);
-   const tip:V3=[-.09,side*(.155+open*((gull?.72:.55)*(1-.12*Math.max(0,flap))-.155)),.4+flap*(.06+open*.28)];
-   bone(m,[.04,side*.1,.41+bob],tip,.052,wing);
-   for(let i=0;i<5;i++)bone(m,tip,[-.33-i*.04,tip[1]+side*i*.018,tip[2]-.045],.019,i>2?black:wing);
-   const q=(p+(side===1?.5:0))%1,u=Math.max(0,(q-.68)/.32),step=walking?(q<.68?.5-q/.68:-.5+u*u*(3-2*u))*.35:0;
-   const foot:V3=[.03+step-open*.15,side*.065,.028+open*.202+(walking?Math.sin(u*Math.PI)*.045:0)];
-   bone(m,[-.05,side*.06,.23],foot,.013,gull?[220,149,88]:black);
-   if(open<1)for(const toe of [-1,0,1])bone(m,foot,[foot[0]+.05,foot[1]+toe*.023,foot[2]-.005],.008,gull?[220,149,88]:black);
+   birdWing(m,side,pose,gull?.76:small?.49:king?.48:.62,.425+bob,wing,black);
+   if(gull){
+    const step=plantedStep(p+(side===1?.5:0),.68,walking?.35:0,walking?.045:0);
+    const foot:V3=[.03+step.fore-pose.tuck*.15,side*.065,.022+pose.tuck*.18+step.lift];
+    const ankle:V3=[-.08+step.fore*.42,side*.07,.125+pose.tuck*.075+step.lift];
+    const ochre:RGB=[220,149,88];
+    bone(m,[-.05,side*.06,.23+bob],ankle,.016,ochre);
+    bone(m,ankle,foot,.014,ochre);
+    ellipsoid(m,[foot[0]+.03,foot[1],foot[2]],[.06,.039,.022],ochre,undefined,undefined,7,4);
+   }else perchFoot(m,side,pose.tuck,black,!king);
   }
   const tail=kind==='macaw'?.82+form*.045:small?.5+form*.025:.36;
-  for(const side of [-1,1])bone(m,[-.18,side*.04,.3],[-tail,side*.06,.17+open*wave*.03],.032,wing);
+  for(const side of [-1,1])bone(m,[-.18,side*.04,.3],[-tail,side*(.06+pose.open*.035),.17-pose.stroke*.06],.032,wing);
   if(feed)transformMesh(m,([x,y,z])=>{const bend=Math.max(0,Math.min(1,(x-.02)/.28))*Math.max(0,Math.min(1,(z-.23)/.2));return[x+feed*bend*.04,y,z-feed*bend*(.30+(clip==='forage'?Math.sin(p*TAU)*.025:0))];});
   if(dive){const pitch=-Math.sin(p*TAU)*.7,c=Math.cos(pitch),s=Math.sin(pitch);transformMesh(m,([x,y,z])=>[x*c-(z-.3)*s,y,.3+x*s+(z-.3)*c],([x,y,z])=>[x*c-z*s,y,x*s+z*c]);}
   return m;
@@ -76,15 +79,24 @@ export function ecologyMesh(kind:EcoKind,clip:string,p:number,form=0):Mesh {
   ellipsoid(m,[.1,0,.23],[length,width,height],body,undefined,n=>n[2]<-.25?(whale?[159,182,184]:[234,211,115]):!whale&&form===1&&Math.sin(n[0]*20)>.5?[147,100,45]:body,18,10);
   for(const side of [-1,1]){
    ellipsoid(m,[length*.78,side*width*.74,.26],[whale?.034:.013,whale?.018:.01,whale?.025:.018],black);
-   bone(m,[0,side*width*.8,.18],[-length*.3,side*width*1.7,.07],whale?.055:.014,body);
+   bone(m,[0,side*width*.8,.18],[-length*.3,side*width*(1.7+.13*wave),.07+wave*(whale?.054:.028)],whale?.055:.014,body);
   }
-  const flex=wave*(whale?.018:.12),tail:V3=[-length*1.25,flex,.23+(whale?wave*.19:0)];
-  bone(m,[-length*.7,0,.22],tail,whale?.11:.035,body);
-  if(whale){for(const side of [-1,1])bone(m,tail,[tail[0]-.17,tail[1]+side*(.45+form*.04),tail[2]+.02],.075,body);bone(m,[-.4,0,.45],[-.6,0,.72],.055,body);ellipsoid(m,[.8,0,.503],[.06,.025,.015],black);}
-  else{for(const side of [-1,1])bone(m,tail,[tail[0]-.1,tail[1],.23+side*(.12+form*.012)],.025,[236,157,67]);bone(m,[-.04,0,.3],[-.1,0,.45],.024,[231,170,55]);}
+  const tail:V3=[-length*1.25,0,.23];
+  bone(m,[-length*(whale?.7:.38),0,.22],tail,whale?.13:.049,body);
+  for(const side of [-1,1]){
+   // Broaden each lobe at its root and leave a fork in the trailing edge.
+   const span=whale?.45+form*.04:.12+form*.012;
+   for(let i=1;i<=4;i++){
+    const t=i/4, x=tail[0]-(whale?.19:.11)*(.4+t*.6);
+    bone(m,tail,whale?[x,side*span*t,.23]:[x,0,.23+side*span*t],whale?.058:.022,whale?body:[236,157,67]);
+   }
+  }
   if(whale){
-   // The peduncle carries a vertical traveling wave; pectoral fins counter the roll.
-   transformMesh(m,([x,y,z])=>[x,y,z+Math.max(0,-x-.2)*Math.sin((clip==='surface'?p*3:p)*TAU+x)*.055]);
+   bone(m,[-.4,0,.45],[-.6,0,.72],.055,body);
+   ellipsoid(m,[.8,0,.503],[.06,.025,.015],black);
+  }else bone(m,[-.04,0,.3],[-.1,0,.45],.024,[231,170,55]);
+  swimWave(m,clip==='surface'?p*3:p,length*1.25,whale?.21:.086,whale);
+  if(whale){
    if(clip==='surface')transformMesh(m,([x,y,z])=>[x,y,z+Math.sin(p*TAU)*x*.12]);
   }else if(clip==='feed'){
    const pitch=Math.sin(p*Math.PI)**2*.25,c=Math.cos(pitch),s=Math.sin(pitch);transformMesh(m,([x,y,z])=>[x*c-(z-.23)*s,y,.23+x*s+(z-.23)*c]);
@@ -110,9 +122,12 @@ export function ecologyMesh(kind:EcoKind,clip:string,p:number,form=0):Mesh {
  ellipsoid(m,[0,0,bodyHeight+bob],[length,width,giraffe?.28:.24],fur,undefined,n=>n[2]<-.6?cream:fur,18,10);
  for(let i=0;i<4;i++){
   const side=i<2?-1:1,front=i%2===1,phase=(p+(run?[0,.48,.08,.56]:[0,.25,.5,.75])[i]!)%1,stance=run?(giraffe?.42:.36):.68;
-  const swing=Math.max(0,(phase-stance)/(1-stance)),fore=moving?(phase<stance?.5-phase/stance:-.5+swing*swing*(3-2*swing)):0;
-  const lift=moving&&phase>stance?Math.sin(swing*Math.PI)*(run?.17:.075):0,x=(front?1:-1)*length*.68;
-  const hip:V3=[x,side*width*.65,bodyHeight+bob],knee:V3=[x+fore*.2,side*width*.72,legHeight*.52+lift*.3],foot:V3=[x+fore*(run?(giraffe?.70:.78):giraffe?.48:.5),side*width*.75,.055+lift];
+  const distance=run?(giraffe?.70:.78):giraffe?.48:.5;
+  const {fore,lift}=plantedStep(phase,stance,moving?distance:0,moving?(run?.17:.075):0);
+  const x=(front?1:-1)*length*.68;
+  const hip:V3=[x,side*width*.65,bodyHeight+bob];
+  const knee:V3=[x+fore*.43+(front?1:-1)*(.04+lift*.65),side*width*.72,legHeight*.52+lift*.46];
+  const foot:V3=[x+fore,side*width*.75,.045+lift];
   bone(m,hip,knee,giraffe?.05:.055,fur);bone(m,knee,foot,giraffe?.035:.035,fur);ellipsoid(m,foot,[.068,.044,.045],black);
  }
  if(giraffe){
@@ -120,15 +135,15 @@ export function ecologyMesh(kind:EcoKind,clip:string,p:number,form=0):Mesh {
   const headStart=m.length;bone(m,[.36,0,1.44],head,.12,fur);ellipsoid(m,head,[.23,.11,.13],fur);ellipsoid(m,[1,0,2.39],[.11,.085,.065],fur);
   for(const side of [-1,1]){
    ellipsoid(m,[.86,side*.102,2.48],[.022,.012,.022],black);bone(m,[.66,side*.07,2.5],[.66,side*.12,form===2?2.61:2.71],.024,fur);ellipsoid(m,[.66,side*.12,form===2?2.62:2.72],[.039,.035,.035],black);bone(m,[.71,side*.09,2.48],[.66,side*.24,2.56],.04,fur);
-   for(let row=0;row<2;row++)for(let j=0;j<5;j++)ellipsoid(m,[-.38+j*.18+Math.sin(j*2+form)*form*.013,side*(.22-row*.02),1.3+row*.13],[form===2?.043:.06,.022,form===1?.075:.06],form===1?[125,80,43]:[151,94,42],undefined,undefined,5,4);
+   for(let row=0;row<2;row++)for(let j=0;j<5;j++)ellipsoid(m,[-.38+j*.18+Math.sin(j*2+form)*form*.013,side*(.22-row*.02),1.3+row*.13+bob],[form===2?.043:.06,.022,form===1?.075:.06],form===1?[125,80,43]:[151,94,42],undefined,undefined,5,4);
    for(let i=0;i<6;i++)ellipsoid(m,[.4+i*.056,side*.104,1.54+i*.14],[.047,.02,.049],[151,94,42],undefined,undefined,5,4);
   }
-  transformMesh(m.slice(headStart),([x,y,z])=>{const w=Math.max(0,Math.min(1,(z-1.44)/.85));return[x+(feed*.15+browse)*w,y,z+feed*.17*w];});
+  transformMesh(m.slice(headStart),([x,y,z])=>{const w=Math.max(0,Math.min(1,(z-1.44)/.85));return[x+(feed*.15+browse)*w,y,z+feed*.17*w+bob*(1-.6*w)];});
   bone(m,[-.52,0,1.32],[-.73,wave*.04,.91],.022,fur);bone(m,[-.73,wave*.04,.91],[-.75,wave*.04,.76],.039,black);
  }else if(wolf){
   ellipsoid(m,[.43,0,.82+bob],[.23,.2,.26],fur);ellipsoid(m,[.62,0,.9+bob],[form===2?.22:.2,.14,form===2?.19:.17],fur);bone(m,[.68,0,.86+bob],[.96,0,.79+bob],.078,fur);ellipsoid(m,[.99,0,.79+bob],[.042,.047,.035],black);
-  for(const side of [-1,1]){bone(m,[.53,side*.095,.99],[.49,side*.12,1.18],.042,fur);ellipsoid(m,[.7,side*.128,.95],[.03,.017,.019],[231,182,79]);}
-  bone(m,[-.49,0,.74],[-.88,wave*.065,.52],.095,fur);bone(m,[-.88,wave*.065,.52],[-1.07,wave*.08,.39],.05,black);
+  for(const side of [-1,1]){bone(m,[.53,side*.095,.99+bob],[.49,side*.12,1.18+bob],.042,fur);ellipsoid(m,[.7,side*.128,.95+bob],[.03,.017,.019],[231,182,79]);}
+  bone(m,[-.49,0,.74+bob],[-.88,wave*.065,.52+bob*.55],.095,fur);bone(m,[-.88,wave*.065,.52+bob*.55],[-1.07,Math.sin(p*TAU-.82)*.104,.39+bob*.23],.05,black);
  }
  const transformed=new Set<Mesh[number]['vertices'][number]>();
  if(giraffe)for(const triangle of m)for(const v of triangle.vertices){

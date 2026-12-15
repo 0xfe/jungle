@@ -18,6 +18,9 @@ export interface ForestView {
   height: number;
   scale: number;
   time: number;
+  /** Only the single-frame compositor supplies this cache. A long-lived view
+   * may change its clock between calls and deliberately leaves it unset. */
+  footprints?: Map<Crown, ReturnType<typeof projectCrown>>;
 }
 
 /** Ground position in tiles. Height and half-width in logical pixels. */
@@ -66,11 +69,21 @@ export function crownScaleY(wetness: number): number {
 /** The same displacement that moves a crown also shifts its cast shadow.
  * Receivers use this footprint independently of camera pan, zoom and DPR. */
 function footprint(tree: Crown, view: ForestView) {
+  const cached = view.footprints?.get(tree);
+  if (cached) return cached;
+  const result = projectCrown(tree, view);
+  view.footprints?.set(tree, result);
+  return result;
+}
+
+/** Resolve each nearby crown once for the current weather and presentation time. */
+function projectCrown(tree: Crown, view: ForestView) {
   const { world, time } = view;
-  const { wetness, light, gust, wind } = sampleWeather(world, tree.x, tree.y, time, tree.height);
+  const { wetness, light, gust, wind, dusk } = sampleWeather(world, tree.x, tree.y, time, tree.height);
   const height = tree.height * crownScaleY(wetness);
   const lean = crownLean(wind);
-  const delta = unproject({ x: height * (.32 + lean), y: height * .11 }, TILE);
+  const reach = height * (1 + .9 * dusk);
+  const delta = unproject({ x: reach * .32 + height * lean, y: reach * .11 }, TILE);
   return { x: tree.x + delta.x, y: tree.y + delta.y, radius: tree.radius * 1.88, light, gust };
 }
 
@@ -94,11 +107,6 @@ function stamp(view: ForestView, id: string, name: string, center: Vec2, width: 
   if (!visible(box, view.width, view.height)) return;
   view.commands.push({ ...box, id, layer, depth, region: view.atlas.sprites[name]!.frames[0],
     color: name === 'volcano-smoke' ? [188, 242, 255, alpha] : [255, 255, 255, alpha] });
-}
-
-/** Feet meet the ground within the broader existing soft shadow. */
-export function footContact(view: ForestView, id: string, x: number, y: number, size: number) {
-  stamp(view, 'foot/' + id, 'shadow', view.screen(x, y), 31 * size, 10 * size, 206, x + y, 1.08);
 }
 
 /** The shadow lies over litter and water plants but beneath moving foam. A

@@ -1,3 +1,5 @@
+/** Elephant rig with weight-bearing feet and independent trunk, ear and tail controls. */
+import { plantedStep } from './gait';
 import {bone,ellipsoid,unit,cross,add,mul,sub,type Mesh,type RGB,type V3,type Vertex} from '../../src/iso/bake/mesh';
 import {elephantTrunk,trunkPoint} from '../../src/jungle/elephant-pose';
 const TAU=Math.PI*2,skin:RGB=[143,146,138],fold:RGB=[111,116,108],nail:RGB=[184,178,156],dark:RGB=[45,44,37];
@@ -21,14 +23,14 @@ export function elephantMesh(clip:string,p:number,form=0):Mesh {
  ellipsoid(m,[-.64,0,1.12+bob],[.37,.40,.46],skin);
  // A four-beat, nearly straight-legged walk with wide padded feet and small toenails.
  for(let i=0;i<4;i++){
-  const side=i<2?-1:1,front=i%2===1,phase=(p+[0,.5,.25,.75][i]!)%1,stance=.72,t=Math.max(0,(phase-stance)/(1-stance));
-  const stride=walk?(phase<stance?.5-phase/stance:-.5+t*t*(3-2*t))*.49:0,lift=walk&&phase>stance?Math.sin(t*Math.PI)*.065:0;
-  const x=front?.47:-.61,y=side*.30,foot:V3=[x+stride,y,.115+lift];
-  const knee:V3=[x+stride*.34+(front?-.035:.055),y,.47+lift*.25];
+  const side=i<2?-1:1,front=i%2===1,phase=p+[0,.25,.5,.75][i]!;
+  const {fore:stride,lift}=plantedStep(phase,.72,walk?.49:0,walk?.065:0);
+  const x=front?.47:-.61,y=side*.30,foot:V3=[x+stride,y,.13+lift];
+  const knee:V3=[x+stride*.34+(front?1:-1)*(.035+lift*.72),y,.47+lift*.32];
   bone(m,[x,y,.94+bob],knee,.145,skin);bone(m,knee,foot,.13,skin);
   ellipsoid(m,foot,[.17,.145,.13],skin,undefined,undefined,12,8);
   for(let toe=-1;toe<=1;toe++)ellipsoid(m,[foot[0]+.145,y+toe*.07,.10+lift],[.032,.038,.037],nail,undefined,undefined,6,4);
-  bone(m,[x-.08,y+side*.125,.36+lift],[x+.06,y+side*.125,.34+lift],.012,fold);
+  bone(m,[knee[0]-.08,y+side*.125,knee[2]-.11],[knee[0]+.06,y+side*.125,knee[2]-.13],.012,fold);
  }
  // Forehead and cheeks join the trunk instead of a round head perched on a neck.
  ellipsoid(m,[.69,0,1.48+bob],[.37,.31,.41],skin,undefined,undefined,18,12);
@@ -51,6 +53,6 @@ export function elephantMesh(clip:string,p:number,form=0):Mesh {
  tube(m,curve,.125,.038,skin);
  for(let i=3;i<17;i+=3){const q=curve[i]!;bone(m,[q[0]-.025,q[1]-.07,q[2]+.02],[q[0]-.025,q[1]+.07,q[2]+.02],.01,fold);}
  const tip=curve.at(-1)!;ellipsoid(m,tip,[.039,.034,.03],fold,undefined,undefined,8,6);
- const tail:V3[]=[[-.91,0,1.35],[-1.02,beat*.06,.97],[-1.01,beat*.09,.65]];tube(m,tail,.027,.014,fold);ellipsoid(m,tail[2]!,[.04,.035,.075],dark);
+ const tail:V3[]=[[-.91,0,1.35],[-1.02,beat*.06,.97],[-1.01,Math.sin(p*TAU-.76)*.115,.65]];tube(m,tail,.027,.014,fold);ellipsoid(m,tail[2]!,[.04,.035,.075],dark);
  return m;
 }

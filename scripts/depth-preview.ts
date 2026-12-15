@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { CONFIG } from '../src/config';
 import { usesTintCache } from '../src/iso/canvas';
-import { writeQuads } from '../src/iso/batch';
+import { FLOATS_PER_QUAD, writeQuads } from '../src/iso/batch';
 import { MemoryRenderer, type DrawCommand } from '../src/iso/render';
 import { decodeRuntimeAtlas } from '../src/jungle/atlas-codec';
 import { InfiniteWorld } from '../src/jungle/infinite';
@@ -118,7 +118,7 @@ function measure(atlas: AtlasManifest, camera: Camera, zoom: number) {
     world.ensure(cameraBounds(view));
     world.update(1 / 60);
     const { commands } = composeInfinite(world, atlas, view, .5, 1, study);
-    if (buffer.length < commands.length * 48) buffer = new Float32Array(commands.length * 96);
+    if (buffer.length < commands.length * FLOATS_PER_QUAD) buffer = new Float32Array(commands.length * FLOATS_PER_QUAD * 2);
     writeQuads(commands, atlas.width, atlas.height, buffer);
     const elapsed = performance.now() - start;
     if (tick < 120) {

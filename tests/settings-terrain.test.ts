@@ -35,7 +35,7 @@ test('contour crossings retain texture registration in memory and GPU triangles'
  const uv=quadUV(corners,2,2,uvCorners)!;assert.equal(uv.u,.625);assert.equal(uv.v,.25);
  const pixels=new Uint8Array(64);for(let i=0;i<16;i++)pixels.set([i*10,0,0,255],i*4);
  const renderer=new MemoryRenderer({width:4,height:4,data:pixels});renderer.render({width:8,height:8,clear:[0,0,0,255],commands:[command]});assert.equal(renderer.pixels.data[(2*8+2)*4],60);assert.equal(renderer.pixels.data[(7*8+7)*4],0);
- const buffer=new Float32Array(48);writeQuads([command],4,4,buffer);assert.equal(buffer[2],.5);assert.equal(buffer[10],1);
+ const buffer=new Float32Array(32);writeQuads([command],4,4,buffer);assert.equal(buffer[2],.5);assert.equal(buffer[10],1);
 });
 
 test('world settings clamp inputs, remove populations, increase default life and survive checkpoints',()=>{

@@ -1,7 +1,8 @@
+/** Toucans, orangutans and jaguars with articulated limbs and secondary motion. */
 import { plantedStep } from './gait';
 import { quietAction,type QuietAction } from '../../src/jungle/animal-actions';
 import { activityPose } from './animal-activities';
-import { transformMesh } from './pose-tools';
+import { birdPose, birdWing, perchFoot, transformMesh } from './pose-tools';
 import { smooth } from './pose-tools';
 import { restingPose } from './repose';
 import { add, bone, ellipsoid, type Mesh, type RGB, type V3 } from '../../src/iso/bake/mesh';
@@ -16,6 +17,7 @@ export function wildlifeMesh(kind:WildlifeKind,clip:WildlifeClip,p:number,form=0
  if(clip==='crouch'||clip==='uncrouch'||clip==='stalk'){const mesh=wildlifeMesh(kind,clip==='stalk'?'travel':'rest',clip==='stalk'?p:0,form),amount=clip==='stalk'?1:smooth(clip==='crouch'?p:1-p);transformMesh(mesh,([x,y,z])=>[x,y,z-.13*amount*smooth((z-.06)/.45)]);return mesh;}
  const m:Mesh=[]; const moving=clip==='travel'||clip==='chase', running=clip==='chase';
  if(kind==='toucan') {
+  const pose=birdPose(clip,p);
   const body:RGB=[31,45,44], gold:RGB=form===1?[215,129,48]:form===2?[194,193,72]:[246,184,40], bob=moving?Math.sin(p*TAU)*.015:Math.sin(p*TAU)*.005;
   ellipsoid(m,[0,0,.37+bob],[.29,.15,.21],body);
   ellipsoid(m,[.2,0,.62+bob],[.15,.125,.16],body);
@@ -24,15 +26,10 @@ export function wildlifeMesh(kind:WildlifeKind,clip:WildlifeClip,p:number,form=0
   bone(m,[.26,0,.585+bob],[.7,0,.625+bob],.011,dark);
   for(const side of [-1,1]) {
    ellipsoid(m,[.235,side*.12,.66+bob],[.047,.012,.047],[73,165,160]);ellipsoid(m,[.245,side*.133,.662+bob],[.021,.012,.025],dark);
-   const open=moving?1:clip==='takeoff'?smooth(p):clip==='land'?smooth(1-p):0;
-   const flap=moving?Math.sin(p*TAU):-.75*(1-open);
-   const tip:V3=[-.18,side*(.17+.33*open),.4+flap*(.04+.19*open)];
-   bone(m,[.02,side*.1,.44+bob],tip,.07,body);
-   for(let feather=0;feather<4;feather++)bone(m,tip,[-.36-feather*.025,tip[1]+side*feather*.025,tip[2]-.02],.026,feather===3?cream:body);
-   bone(m,[-.05,side*.07,.23],[.01-open*.08,side*.09,.035+open*.16],.016,[75,105,109]);
-   for(const toe of [-1,1])bone(m,[.01-open*.08,side*.09,.035+open*.16],[.09-open*.13,side*.09+toe*.035*(1-open),.02+open*.16],.009,dark);
+   birdWing(m,side,pose,.57,.44+bob,body,cream);
+   perchFoot(m,side,pose.tuck,[75,105,109]);
   }
-  bone(m,[-.19,0,.34],[-.55,0,.18],.065,body);ellipsoid(m,[-.19,0,.22],[.08,.07,.06],[198,55,39]);return m;
+  bone(m,[-.19,0,.34],[-.55,0,.18-pose.stroke*.056],.065,body);ellipsoid(m,[-.19,0,.22],[.08,.07,.06],[198,55,39]);return m;
  }
  if(kind==='orangutan') {
   const fur:RGB=form===1?[133,66,31]:form===2?[192,97,40]:[170,76,28],light:RGB=form===1?[174,91,40]:[214,112,40];const climb=clip==='climb';
@@ -46,9 +43,9 @@ export function wildlifeMesh(kind:WildlifeKind,clip:WildlifeClip,p:number,form=0
    ellipsoid(m,[.34,side*.071,1.035+bob],[.026,.028,.018],dark);
    const phase=(p+(side===1?.5:0))%1, swing=moving?Math.sin(phase*TAU)*.23:climb?Math.sin(phase*TAU)*.1:Math.sin(phase*TAU)*.045;
    const front=plantedStep(p+(side===1?.75:.25),.72,.16*96/(28*Math.SQRT1_2)*.72,.07),rear=plantedStep(p+(side===1?.5:0),.72,.16*96/(28*Math.SQRT1_2)*.72,.07);
-   const shoulder:V3=[.035,side*.23,.8+bob],hand:V3=[.32+(moving?front.fore:swing),side*.3,.07+(climb?.9+Math.sin(phase*TAU)*.14:moving?front.lift:0)],elbow:V3=[.12+(moving?front.fore:swing)*.5,side*.32,.43+(climb?.35+Math.sin(phase*TAU)*.08:0)];
+   const shoulder:V3=[.035,side*.23,.8+bob],hand:V3=[.32+(moving?front.fore:swing),side*.3,.07+(climb?.9+Math.sin(phase*TAU)*.14:moving?front.lift:0)],elbow:V3=[.12+(moving?front.fore:swing)*.5,side*.32,.43+(climb?.35+Math.sin(phase*TAU)*.08:moving?front.lift*.62:0)];
    bone(m,shoulder,elbow,.085,light);bone(m,elbow,hand,.064,fur);ellipsoid(m,hand,[.065,.07,.053],[79,53,34]);
-   const hip:V3=[-.19,side*.18,.42],knee:V3=[-.27-swing*.3,side*.23,.22],foot:V3=[-.19+(moving?rear.fore:-swing),side*.23,.045+(moving?rear.lift:Math.max(0,-swing)*.2)];
+   const hip:V3=[-.19,side*.18,.42],knee:V3=[-.27+(moving?rear.fore*.5-rear.lift*.58:-swing*.3),side*.23,.22+(moving?rear.lift*.45:0)],foot:V3=[-.19+(moving?rear.fore:-swing),side*.23,.045+(moving?rear.lift:Math.max(0,-swing)*.2)];
    bone(m,hip,knee,.08,fur);bone(m,knee,foot,.06,fur);ellipsoid(m,foot,[.1,.057,.037],[78,53,34]);
   }
   for(let i=0;i<8;i++)bone(m,[-.2+i*.047,-.25,.64],[-.2+i*.047,-.28,.4],[.012,.02,.016][i%3]!,light);
@@ -75,15 +72,16 @@ export function wildlifeMesh(kind:WildlifeKind,clip:WildlifeClip,p:number,form=0
  }
  for(let i=0;i<4;i++) {
   const front=i%2===1,side=i<2?-1:1,phase=(p+(running?[0,.45,.08,.53]:[0,.25,.5,.75])[i]!)%1;
-  const stance=running?.35:.65,swing=Math.max(0,(phase-stance)/(1-stance)),fore=moving?(phase<stance?.5-phase/stance:-.5+swing*swing*(3-2*swing)):0;
-  const lift=moving&&phase>stance?Math.sin(swing*Math.PI)*(running?.19:.07):0,x=front?.4:-.42;
-  const hip:V3=[x,side*.17,.62+bob],knee:V3=[x+fore*.2+(front?.04:-.1),side*.18,.3+lift*.4],foot:V3=[x+fore*(running?.75:.52),side*.2,.035+lift];
+  const {fore,lift}=plantedStep(phase,running?.35:.65,moving?(running?.75:.52):0,moving?(running?.19:.07):0);
+  const x=front?.4:-.42;
+  const hip:V3=[x,side*.17,.62+bob],knee:V3=[x+fore*.42+(front?.04+lift*.54:-.1-lift*.44),side*.18,.3+lift*.4];
+  const foot:V3=[x+fore,side*.2,.045+lift];
   const mix=(a:V3,b:V3):V3=>a.map((v,i)=>v+(b[i]!-v)*repose.amount) as unknown as V3;
   const restingKnee=mix(knee,[front?.48:-.53,side*.23,.085]),restingFoot=mix(foot,[front?.79+repose.shift*.13:-.20,side*.24,.04]);
   bone(m,hip,restingKnee,.076,fur);bone(m,restingKnee,restingFoot,.046,fur);ellipsoid(m,restingFoot,[.082,.06,.045],fur);
  }
  let from:V3=[-.55,0,.67+bob];
- for(let i=0;i<6;i++){const to:V3=[-.65-i*.1,Math.sin(p*TAU*(repose.amount?1:.5)+i*.4)*.08,.64+bob-i*.055];bone(m,from,to,.034,i%2?dark:fur);from=to;}
+ for(let i=0;i<6;i++){const to:V3=[-.65-i*.1,Math.sin(p*TAU-i*.4)*(.037+i*.016),.64+bob-i*.055];bone(m,from,to,.034,i%2?dark:fur);from=to;}
  if(repose.amount){
   // Only articulated head geometry moves; flank markings and planted legs stay put.
   const seen=new Set<Mesh[number]['vertices'][number]>();

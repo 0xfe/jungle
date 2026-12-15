@@ -1,4 +1,5 @@
 /** Volcanic simulation, collision, save and presentation checks. */
+import { testAtlas } from './atlas-fixture';
 import { QuietVisit } from '../src/jungle/visit';
 import { volcanicApproaches } from '../src/jungle/volcanic-encounters';
 import { riverPaths } from '../src/jungle/rivers';
@@ -6,20 +7,18 @@ import { DEFAULT_SETTINGS } from '../src/jungle/settings';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config';
-import { nearestVolcano, volcanoSite, volcanoesIn, volcanicGround, lavaPoint, lavaDanger, lavaSegments, volcanicClearance, VOLCANO_OUTLETS, VOLCANO_ART_SCALE, LAVA_SEGMENTS } from '../src/jungle/volcanoes';
+import { nearestVolcano, volcanoSite, volcanoesIn, volcanicGround, lavaPoint, lavaDanger, lavaSegments, volcanicClearance, VOLCANO_OUTLETS, VOLCANO_ART_SCALE, VOLCANO_TEXEL_SCALE, LAVA_SEGMENTS } from '../src/jungle/volcanoes';
 import { InfiniteWorld } from '../src/jungle/infinite';
 import { TerrainChunk, TerrainKind, terrainFields } from '../src/jungle/terrain';
 import { DeerAgent, VolcanicWildlifeAgent, jungleAgents } from '../src/jungle/agents';
 import type { VolcanoEnvironment } from '../src/jungle/agents/volcanic-wildlife';
 import { AgentSystem } from '../src/agents';
-import { readFile } from 'node:fs/promises';
 import { composeInfinite, spawnOutsideView } from '../src/jungle/infinite-scene';
 import type { AtlasManifest } from '../src/jungle/scene';
 
 // Parse the large immutable atlas once, only when a composition test is selected.
-let cachedAtlas: AtlasManifest | undefined;
 async function volcanicAtlas(): Promise<AtlasManifest> {
-  return cachedAtlas ??= JSON.parse(await readFile('public/assets/jungle.json', 'utf8'));
+  return testAtlas();
 }
 
 const seed=2718,v=nearestVolcano(seed),dt=1/60;
@@ -200,7 +199,7 @@ test('higher resolution mountains retain logical size and register fire only to 
   assert.ok(atlas.width*atlas.height*4<=64*1048576);
   for(let form=0;form<4;form++){
     const s=atlas.sprites[`volcano-${form}`]!,f=s.frames[0]!,art=atlas.volcanoLava![form]!;
-    assert.ok(f.width>=280&&f.height>=150,'rebake from source at three times the old resolution');
+    assert.ok(f.width>=370&&f.height>=200,'rebake from source at four times the old resolution');
     assert.ok(s.width>465&&s.width<480,'keep the same world footprint');
     assert.ok(art.trails.length>=30&&art.trails.length<=72);assert.ok(art.glow.length<=160);
     const originX=52-s.anchor[0]/VOLCANO_ART_SCALE,originY=71.5-s.anchor[1]/VOLCANO_ART_SCALE;
@@ -209,7 +208,7 @@ test('higher resolution mountains retain logical size and register fire only to 
       for(let i=1;i<trail.length;i++)assert.ok(trail[i]!.y>trail[i-1]!.y,'fire moves down the slope');
     }
     for(const p of [...art.glow,...art.trails.flat()]){
-      const x=f.x+Math.floor((p.x-originX)*3+1e-6),y=f.y+Math.floor((p.y-originY)*3+1e-6),i=(y*atlas.width+x)*4;
+      const x=f.x+Math.floor((p.x-originX)*VOLCANO_TEXEL_SCALE+1e-6),y=f.y+Math.floor((p.y-originY)*VOLCANO_TEXEL_SCALE+1e-6),i=(y*atlas.width+x)*4;
       assert.ok(raw[i]!>235&&raw[i+1]!>60&&raw[i+2]!<85&&raw[i+3]!>220,'effects must be registered to incandescent art');
     }
   }

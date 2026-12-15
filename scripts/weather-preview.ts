@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { Soundscape } from '../src/audio';
 import { loadFieldBank } from '../src/audio/field';
 import { CONFIG } from '../src/config';
-import { writeQuads } from '../src/iso/batch';
+import { FLOATS_PER_QUAD, writeQuads } from '../src/iso/batch';
 import { MemoryRenderer } from '../src/iso/render';
 import { InfiniteWorld } from '../src/jungle/infinite';
 import { cameraBounds, composeInfinite } from '../src/jungle/infinite-scene';
@@ -101,7 +101,7 @@ async function capture() {
       if (!filmFrame && !quick) continue;
       const frame = composeInfinite(world, atlas, view, 1, 1, true);
       if (quick) {
-        if (vertices.length < frame.commands.length * 48) vertices = new Float32Array(frame.commands.length * 96);
+        if (vertices.length < frame.commands.length * FLOATS_PER_QUAD) vertices = new Float32Array(frame.commands.length * FLOATS_PER_QUAD * 2);
         writeQuads(frame.commands, atlas.width, atlas.height, vertices);
         // Measure the same four seconds on both revisions, after the shower builds.
         if (time >= 9 && time < 13) {

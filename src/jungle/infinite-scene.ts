@@ -1,6 +1,8 @@
 /** Project active terrain, grounded sprites and atmosphere into an ordered frame. */
+import { clipSprites, emptyFrame } from './atlas-parts';
+import { drawWildlifeShadow, type ShadowPose } from './wildlife-shadow';
 import type { QuietVisit } from './visit';
-import { crownLean, crownScaleY, drawForestLight, footContact, forestCrowns, inShade } from './forest-light';
+import { crownLean, crownScaleY, drawForestLight, forestCrowns, inShade } from './forest-light';
 import { drawToucanPerches } from './toucan-perch';
 import { ToucanAgent } from './agents/wildlife';
 import { drawForestDetail } from './forest-detail';
@@ -125,33 +127,40 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
     const p = project({ x: x - view.cameraX, y: y - view.cameraY }, TILE);
     return { x: view.width / 2 + p.x * scale, y: view.height / 2 + (p.y - height) * scale };
   };
-  const forest = { world, atlas, screen, time, scale, commands, width: view.width, height: view.height };
+  const forest = { world, atlas, screen, time, scale, commands, width: view.width, height: view.height, footprints: new Map() };
   const crowns = forestCrowns(world);
   const sky = world.climate.at(time);
   // A full sprite margin prevents visible respawn even at the viewport edges.
   world.spawnHidden=(x,y)=>spawnOutsideView(world,view,x,y);
   let burning:VolcanicWildlifeAgent|undefined;
   const sprite = (id: string, name: string, x: number, y: number, size: number, frame: number, layer: number, opacity = 1, tint: number|readonly [number,number,number] = 255, altitude = 0, depth = x + y) => {
-    const parts=atlas.animalClips?.[name]?.parts;
-    const p=screen(x,y,world.heightAt(x,y)+altitude),z=scale*size;
-    // Pieces share one root/depth; compute the terrain projection once per animal.
-    for(let part=0;part<(parts?.length??1);part++){
-      const s=atlas.sprites[parts?.[part]??name];if(!s)throw new Error(`Unknown sprite: ${name}`);
-      const command:DrawCommand={id:part?`${id}:${part}`:id,x:p.x-s.anchor[0]*z,y:p.y-s.anchor[1]*z,width:s.width*z,height:s.height*z,
-        region:spriteRegion(s,frame),color:[...(typeof tint==='number'?[255,tint,tint] as const:tint),Math.round(opacity*255)],layer,depth};
-      if(burning&&layer===2){
-        const t=lerp(burning.previousElapsed,burning.elapsed,alpha),fade=clamp(1-t/CONFIG.world.volcanoes.burnSeconds,0,1);
-        command.color=[110,75,65,Math.round(opacity*fade*255)];
-      }
-      if(visible(command,view.width,view.height))commands.push(command);
+    const parts = clipSprites(atlas, name);
+    const p = screen(x, y, world.heightAt(x, y) + altitude), z = scale * size;
+    let rgba: DrawCommand['color'] = [...(typeof tint === 'number' ? [255,tint,tint] as const : tint), Math.round(opacity * 255)];
+    if (burning && layer === 2) {
+      const t = lerp(burning.previousElapsed, burning.elapsed, alpha);
+      const fade = clamp(1 - t / CONFIG.world.volcanoes.burnSeconds, 0, 1);
+      rgba = [110, 75, 65, Math.round(opacity * fade * 255)];
+    }
+    // Keep the primary command as a stable actor handle and retain all original
+    // part numbers. Never change the order of the remaining transparent layers.
+    for (let part = 0; part < (parts?.length ?? 1); part++) {
+      const s = parts ? parts[part] : atlas.sprites[name];
+      if (!s) throw new Error('Unknown sprite ' + name);
+      const region = spriteRegion(s, frame);
+      if (part && emptyFrame(atlas, region)) continue;
+      const left = p.x - s.anchor[0] * z, top = p.y - s.anchor[1] * z;
+      const width = s.width * z, height = s.height * z;
+      if (left >= view.width || top >= view.height || left + width <= 0 || top + height <= 0) continue;
+      commands.push({ id: part ? `${id}:${part}` : id, x: left, y: top, width, height, region, color: rgba, layer, depth });
     }
   };
-  // Apply one cool multiplier to the whole coat, including multipart animals.
-  // Airborne and submerged creatures keep their own lighting and ground shadow.
-  const coat = (id: string, x: number, y: number, size: number, tint: number | readonly [number, number, number], grounded = true) => {
-    if (!grounded) return tint;
-    footContact(forest, id, x, y, size);
-    if (!inShade(crowns, x, y, forest)) return tint;
+  // Use the same canopy sample to cool the coat and attenuate direct sunlight.
+  const shade = { ...forest, light: sky.light, dusk: sky.dusk, mask: atlas.sprites.shadow?.frames[0] };
+  const coat = (pose: ShadowPose, tint: number | readonly [number, number, number]) => {
+    const sheltered = (pose.altitude ?? 0) <= 0 && inShade(crowns, pose.x, pose.y, forest);
+    if (shade.mask) drawWildlifeShadow({ ...shade, mask: shade.mask }, { ...pose, sheltered });
+    if (!sheltered) return tint;
     const [r, g, b] = typeof tint === 'number' ? [255, tint, tint] as const : tint;
     return [Math.round(r * .72), Math.round(g * .84), Math.round(b * .92)] as const;
   };
@@ -388,16 +397,14 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       const d=a instanceof DeerAgent?sampleDeer(a,alpha):sampleWildlife(a,alpha);
       const rest=restingSprite(a.kind,a.repose,d.heading,alpha,animalForm(a.kind,a.coat,a.juvenile));
       const size=a.size*(a instanceof DeerAgent?1.05:a instanceof EcologicalAgent?a.spec.displayScale:1);
-      sprite(`${a.id}-shadow`,'shadow',d.x,d.y,.4*a.size,0,1,.2);
       const tint = a.kind === 'blackBear' ? BEAR_COATS[a.coat]! : [255,248,240][a.coat]!;
-      sprite(a.id,rest.name,d.x,d.y,size,rest.frame,2,1,coat(a.id,d.x,d.y,a.size,tint));
+      sprite(a.id,rest.name,d.x,d.y,size,rest.frame,2,1,coat({id:a.id, kind:a.kind, size:a.size, ...d, resting:true},tint));
     } else if (a instanceof DeerAgent) {
       const d = sampleDeer(a, alpha), clip = d.state === 'lower' ? 'raise' : d.state, count = DEER_CLIPS[clip];
       let phase = ['walk', 'run', 'turn'].includes(d.state) ? d.gait % 1 : ((time + a.phase) / 1.2) % 1;
       let frame = Math.floor(phase * count);
       if(clip==='groom'||clip==='play')frame=Math.round(clamp(d.actionTime/4,0,1)*(count-1));
       if (clip === 'raise') { phase = clamp(d.actionTime / HEAD_SECONDS, 0, 1); if (d.state === 'lower') phase = 1 - phase; frame = Math.round(phase * (count - 1)); }
-      sprite(`${a.id}-shadow`, 'shadow', d.x, d.y, .4*a.size, 0, 1, .35);
       const pose = clip === 'walk' ? walkPose(d, a.size) : { x: d.x, y: d.y, frame };
       // Transfer weight from the dry root to the planned hoof's terrain
       // height before touchdown. Keep the animal's original painter depth.
@@ -409,7 +416,7 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
         lift = (world.heightAt(foot.x, foot.y) - world.heightAt(pose.x, pose.y)) * weight;
       }
       sprite(a.id, `${animalPrefix('deer',animalForm('deer',a.coat,a.juvenile))}-${clip}-${directionIndex(d.heading)}`,
-        pose.x, pose.y, 1.05*a.size, pose.frame, 2, 1, coat(a.id,d.x,d.y,a.size,[255,247,237][a.coat]!), lift, d.x + d.y);
+        pose.x, pose.y, 1.05*a.size, pose.frame, 2, 1, coat({id:a.id, kind:a.kind, size:a.size, heading:d.heading, ...pose, depth:d.x+d.y, action:clip, phase:clip==='raise'?phase:pose.frame/count},[255,247,237][a.coat]!), lift, d.x + d.y);
     } else if (a instanceof EcologicalAgent) {
       if(a.kind==='vulture'&&'homeX' in a&&'homeY' in a)sprite(`${a.id}-remains`,'scavenging-remains',Number(a.homeX)+.16,Number(a.homeY),1,0,1.3);
       const d=sampleWildlife(a,alpha),spec=ECO_SPECS[a.kind];
@@ -445,9 +452,8 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       const pose=a.kind==='whale'&&d.state==='surface'?Math.round(clamp(((lerp(a.previousBreath,a.breathClock,alpha)%a.cycleSeconds)/a.cycleSeconds-.83)/.17,0,1)*(count-1)):a instanceof SnakeAgent&&['turnLeft','turnRight'].includes(d.state)?Math.round(lerp(a.previousTurnBend,a.turnBend,alpha)*(count-1)):oneShot?Math.min(count-1,Math.floor(d.gait*(count-1))):Math.min(count-1,Math.floor((d.state==='swing'?d.gait:d.gait%1)*count));
       const water=spec.mode==='water',visibility=a.kind==='whale'?clamp((d.altitude+12)/12,0,1):1;
       const heading=a.kind==='crab'?d.heading+Math.PI/2:d.heading;
-      if(!water)sprite(`${a.id}-shadow`,'shadow',d.x,d.y,(spec.mode==='air'?.18:.4)*a.size,0,1,.16);
       const tint = a.kind === 'blackBear' ? BEAR_COATS[a.coat]! : [255,250,243][a.coat]!;
-      const lit = coat(a.id, d.x, d.y, a.size, tint, !water && !submerged && d.altitude <= 0);
+      const lit = water || submerged ? tint : coat({id:a.id, kind:a.kind, size:a.size, ...d}, tint);
       sprite(a.id,name,d.x,d.y,a.size*spec.displayScale,pose,water?.8:2,a.kind==='fish'?.65:submerged?.78:visibility,lit,d.altitude);
       if(a.speed>.03&&((a.kind==='bison'&&d.state==='run'&&!submerged)||(a.kind==='beaver'&&submerged))){
         const wake=a.kind==='beaver',clock=lerp(a.previousBreath,a.breathClock,alpha);
@@ -484,9 +490,8 @@ export function composeInfinite(world: InfiniteWorld, atlas: AtlasManifest, view
       const d=sampleWildlife(a,alpha),clip=d.state==='run'?'chase':d.state, phase=(quietAction(d.state)||['takeoff','land','crouch','uncrouch'].includes(d.state))?d.gait:d.gait%1;
       const name=`${animalPrefix(a.kind,animalForm(a.kind,a.coat,a.juvenile))}-${clip}-${directionIndex(d.heading)}`,count=atlas.animalClips?.[name]?.frames??atlas.sprites[name]?.frames.length;
       if(!count)throw new Error(`Unknown wildlife sprite ${name}`);
-      sprite(`${a.id}-shadow`,'shadow',d.x,d.y,(a.kind==='toucan'?.2:.4)*a.size,0,1,.22);
       const tint = a.kind === 'blackBear' ? BEAR_COATS[a.coat]! : [255,248,240][a.coat]!;
-      const lit = coat(a.id, d.x, d.y, a.size, tint, d.altitude <= 0);
+      const lit = coat({id:a.id, kind:a.kind, size:a.size, ...d}, tint);
       const pose = Math.min(count - 1, Math.floor(phase * ((quietAction(d.state) ||
         ['takeoff', 'land', 'crouch', 'uncrouch'].includes(d.state)) ? count - 1 : count)));
       const dip = a instanceof ToucanAgent ? a.perchDip(time) : 0;

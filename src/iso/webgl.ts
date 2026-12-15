@@ -1,5 +1,6 @@
+/** WebGL 1 atlas rendering with an ordered, indexed stream of quads. */
 import type { Frame, PixelImage, Renderer } from './render';
-import { writeQuads } from './batch';
+import { writeQuads, FLOATS_PER_QUAD, QUADS_PER_BATCH, quadIndices } from './batch';
 
 /** One atlas and one interleaved triangle batch; no scene or jungle knowledge. */
 export class WebGLRenderer implements Renderer {
@@ -7,12 +8,13 @@ export class WebGLRenderer implements Renderer {
   private gl: WebGLRenderingContext;
   private program: WebGLProgram;
   private buffer: WebGLBuffer;
+  private indices: WebGLBuffer;
   private texture: WebGLTexture;
   private vertices = new Float32Array(0);
   private attributes: number[];
   private sizeUniform: WebGLUniformLocation | null;
   private gpuCapacity = 0;
-  get auxiliaryBytes(): number { return this.vertices.byteLength + this.gpuCapacity; }
+  get auxiliaryBytes(): number { return this.vertices.byteLength + this.gpuCapacity + QUADS_PER_BATCH * 6 * 2; }
   constructor(private canvas: HTMLCanvasElement, private atlas: PixelImage) {
     const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
     if (!gl) throw new Error('WebGL unavailable');
@@ -40,6 +42,9 @@ export class WebGLRenderer implements Renderer {
     if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error('Shader linking failed');
     gl.useProgram(this.program);
     this.sizeUniform = gl.getUniformLocation(this.program, 'u_size');
+    this.indices = gl.createBuffer()!;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, quadIndices(QUADS_PER_BATCH), gl.STATIC_DRAW);
     this.buffer = gl.createBuffer()!; this.texture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -60,7 +65,7 @@ export class WebGLRenderer implements Renderer {
     gl.clearColor(frame.clear[0] / 255 * alpha, frame.clear[1] / 255 * alpha, frame.clear[2] / 255 * alpha, alpha);
     gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(this.program);
     gl.uniform2f(this.sizeUniform, frame.width, frame.height);
-    const length = frame.commands.length * 6 * 8;
+    const length = frame.commands.length * FLOATS_PER_QUAD;
     if (length === 0) return;
     if (this.vertices.length < length) this.vertices = new Float32Array(Math.max(length, this.vertices.length * 2));
     writeQuads(frame.commands, this.atlas.width, this.atlas.height, this.vertices);
@@ -70,8 +75,19 @@ export class WebGLRenderer implements Renderer {
       gl.bufferData(gl.ARRAY_BUFFER, this.gpuCapacity, gl.DYNAMIC_DRAW);
     }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.vertices.subarray(0, length));
-    this.attributes.forEach((a, i) => { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, i === 2 ? 4 : 2, gl.FLOAT, false, 32, i * 8); });
-    gl.bindTexture(gl.TEXTURE_2D, this.texture); gl.drawArrays(gl.TRIANGLES, 0, length / 8);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
+    // Rebase the attributes for very large views. No 32-bit index extension
+    // is needed, and no command moves across another translucent primitive.
+    for (let start = 0; start < frame.commands.length; start += QUADS_PER_BATCH) {
+      const base = start * FLOATS_PER_QUAD * Float32Array.BYTES_PER_ELEMENT;
+      this.attributes.forEach((a, i) => {
+        gl.enableVertexAttribArray(a);
+        gl.vertexAttribPointer(a, i === 2 ? 4 : 2, gl.FLOAT, false, 32, base + i * 8);
+      });
+      const count = Math.min(QUADS_PER_BATCH, frame.commands.length - start);
+      gl.drawElements(gl.TRIANGLES, count * 6, gl.UNSIGNED_SHORT, 0);
+    }
   }
-  dispose(): void { this.gl.deleteTexture(this.texture); this.gl.deleteBuffer(this.buffer); this.gl.deleteProgram(this.program); }
+  dispose(): void { this.gl.deleteTexture(this.texture); this.gl.deleteBuffer(this.buffer); this.gl.deleteBuffer(this.indices); this.gl.deleteProgram(this.program); }
 }

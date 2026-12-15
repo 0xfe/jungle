@@ -1,3 +1,5 @@
+/** Striped equid with folding hocks and a trailing tail. */
+import { plantedStep } from './gait';
 import { feedingBlend } from './pose-tools';
 import { restingPose } from './repose';
 import {bone,ellipsoid,type Mesh,type RGB,type V3} from '../../src/iso/bake/mesh';
@@ -10,10 +12,11 @@ export function zebraMesh(clip:string,p:number,form=0):Mesh {
  const stripes=(n:V3):RGB=>Math.sin(n[0]*(24+form*3)+n[2]*(2+form)+form*.8)>.15?ink:ivory;
  ellipsoid(m,[0,0,.84+bob],[.59,.23*(form===1?1.08:form===2?.94:1),.30],ivory,undefined,stripes,32,16);
  for(let i=0;i<4;i++){
-  const front=i%2===1,side=i<2?-1:1,phase=(p+(run?[0,.48,.08,.56]:[0,.25,.5,.75])[i]!)%1,stance=run?.36:.68,u=Math.max(0,(phase-stance)/(1-stance));
-  const fore=walk?(phase<stance?.5-phase/stance:-.5+u*u*(3-2*u))*(run?.655:.585):0;
-  let x=front?.39:-.40,lift=walk?Math.sin(u*Math.PI)*(run?.19:.085):0,foot:V3=[x+fore,side*.17,.055+lift];
-  let knee:V3=[x+fore*.4,side*.18,.39+lift*.3];
+  const front=i%2===1,side=i<2?-1:1,phase=(p+(run?[0,.48,.08,.56]:[0,.25,.5,.75])[i]!)%1,stance=run?.36:.68;
+  const {fore,lift}=plantedStep(phase,stance,walk?(run?.655:.585):0,walk?(run?.19:.085):0);
+  const x=front?.39:-.40;
+  let foot:V3=[x+fore,side*.17,.048+lift];
+  let knee:V3=[x+fore*.4+(front?1:-1)*(.049+lift*.68),side*.18,.39+lift*.46];
   const mix=(a:V3,b:V3):V3=>a.map((v,i)=>v+(b[i]!-v)*rest.amount) as unknown as V3;
   foot=mix(foot,[front?.12:-.18,side*.15,.06]);knee=mix(knee,[front?.56:-.55,side*.23,.1]);
   bone(m,[x,side*.15,.82+bob],knee,.061,ivory);bone(m,knee,foot,.036,ivory);
@@ -34,6 +37,6 @@ export function zebraMesh(clip:string,p:number,form=0):Mesh {
   bone(m,[head[0]-.04,side*.08,head[2]+.12],[head[0]-.08,side*.12,head[2]+.35],.045,ivory);
   bone(m,[head[0]-.041,side*.091,head[2]+.19],[head[0]-.07,side*.12,head[2]+.31],.021,ink);
  }
- bone(m,[-.54,0,.88],[-.73,wave*.055,.43],.025,ivory);bone(m,[-.73,wave*.055,.43],[-.75,wave*.07,.28],.048,ink);
+ bone(m,[-.54,0,.88+bob],[-.73,wave*.055,.43],.025,ivory);bone(m,[-.73,wave*.055,.43],[-.75,Math.sin(p*TAU-.82)*.10,.28],.048,ink);
  return m;
 }

@@ -1,3 +1,5 @@
+/** Offline artwork for aircraft and visiting explorers. */
+import { spritePieces } from './sprite-pieces';
 import { SHIP_SPIN_FRAMES, SHIP_BANK_FRAMES, SHIP_LIGHT_FRAMES } from '../../src/jungle/space-animation';
 import { bone, ellipsoid, type Mesh, type RGB, type V3 } from '../../src/iso/bake/mesh';
 import { bakeMesh } from '../../src/iso/bake/rasterize';
@@ -117,7 +119,7 @@ export function explorerMesh(kind:SpaceKind,clip:string,phase:number):Mesh {
 export function bakeSpaceVisitors(tileSize=4):BakeSprite[] {
   const result:BakeSprite[]=[];
   for(const kind of SPACE_KINDS){
-    const camera={width:88,height:80,anchor:[44,59] as [number,number],scale:18};
+    const camera={width:112,height:100,anchor:[56,74] as [number,number],scale:22.5};
     for(let d=0;d<VISITOR_DIRECTIONS;d++){
       const [closed,open]=[false,true].map(open=>bakeMesh(spacecraftMesh(kind,open),d/VISITOR_DIRECTIONS*Math.PI*2,camera));
       const data=new Uint8Array(open!.data.length);
@@ -148,7 +150,7 @@ export function bakeSpaceVisitors(tileSize=4):BakeSprite[] {
       const frames=Array.from({length:SHIP_SPIN_FRAMES},(_,i)=>bakeMesh(spacecraftMesh(kind,false,i%SHIP_LIGHT_FRAMES),i/SHIP_SPIN_FRAMES*Math.PI*2,camera));
       result.push({id:`ship-${kind}-flight`,anchor:camera.anchor,frames});
     }
-    const alienCamera={width:36,height:36,anchor:[18,29] as [number,number],scale:15};
+    const alienCamera={width:48,height:48,anchor:[24,38] as [number,number],scale:19};
     for(const [clip,count] of Object.entries(VISITOR_CLIPS)){
       const poses=Array.from({length:count},(_,i)=>explorerMesh(kind,clip,i/count));
       for(let d=0;d<VISITOR_DIRECTIONS;d++)result.push({id:`alien-${SPACE_SPECS[kind].alien}-${clip}-${d}`,anchor:alienCamera.anchor,
@@ -159,17 +161,6 @@ export function bakeSpaceVisitors(tileSize=4):BakeSprite[] {
   // original root and every phase; empty tiles are omitted, never sampled at runtime.
   return result.flatMap(sprite=>{
     if(!sprite.id.startsWith('ship-'))return [sprite];
-    const parts:BakeSprite[]=[];
-    for(let y=0;y<80;y+=tileSize)for(let x=0;x<88;x+=tileSize){
-      const width=Math.min(tileSize,88-x),height=Math.min(tileSize,80-y);
-      const frames=sprite.frames.map(f=>{
-        const data=new Uint8Array(width*height*4);
-        for(let row=0;row<height;row++)data.set(f.data.subarray(((y+row)*88+x)*4,((y+row)*88+x+width)*4),row*width*4);
-        return {width,height,data};
-      });
-      const staticPart=frames.every(f=>f.data.every((v,i)=>v===frames[0]!.data[i]));
-      if(frames.some(f=>f.data.some(v=>v)))parts.push({id:`${sprite.id}:tile:${x}:${y}`,anchor:[sprite.anchor[0]-x,sprite.anchor[1]-y],frames:staticPart?[frames[0]!]:frames});
-    }
-    return parts;
+    return spritePieces(sprite,tileSize);
   });
 }

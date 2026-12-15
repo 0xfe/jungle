@@ -1,9 +1,10 @@
+/** Extract the independently moving forest layers at native atlas density. */
 import sharp from 'sharp';
 import type { BakeSprite } from '../../src/iso/bake/atlas';
 import { GROVE_ANCHOR, GROVE_ROOTS, GROVE_SOURCE_SCALE, PATCH_KINDS, isGrove } from '../../src/jungle/patches';
 
 /** Shared logical scale factors retain the reviewed source-to-world trunk registration. */
-export const patchLogicalScale=(id:string)=>/^patch-(grove|bloom|fruit)-/.test(id)?384/128*GROVE_SOURCE_SCALE:id.startsWith('patch-bush-')?2:id.startsWith('patch-wet-')?2.4:id.startsWith('patch-flowers-')?2.4:id.startsWith('patch-mud-')?3.2:id.startsWith('patch-grass-')?3.4:384/96;
+export const patchLogicalScale=(id:string)=>(/^patch-(grove|bloom|fruit)-/.test(id)?384/128*GROVE_SOURCE_SCALE:id.startsWith('patch-bush-')?2:id.startsWith('patch-wet-')?2.4:id.startsWith('patch-flowers-')?2.4:id.startsWith('patch-mud-')?3.2:id.startsWith('patch-grass-')?3.4:384/96)*8/11;
 /** Build-time registered semantic masks for continuous runtime wind. Source art never loads in the browser. */
 export async function bakeLandscapePatches():Promise<BakeSprite[]> {
  const inputs:BakeSprite[]=[];
@@ -12,7 +13,7 @@ export async function bakeLandscapePatches():Promise<BakeSprite[]> {
   const file=colorTrees?'landscape-color-groves':colorGround?'landscape-color-ground':grove||bush?'landscape-groves':'landscape-ground';
   const source=await sharp(`assets/source/${file}.png`).ensureAlpha().raw().toBuffer({resolveWithObject:true});
   const row=colorTrees?(style==='bloom'?0:1):colorGround?(style==='flowers'?0:1):grove?0:bush?1:style==='grass'?0:style==='wet'?1:2;
-  const width=grove?128:96,top=Math.round(row*source.info.height/rows),bottom=Math.round((row+1)*source.info.height/rows);
+  const width=grove?176:132,top=Math.round(row*source.info.height/rows),bottom=Math.round((row+1)*source.info.height/rows);
   const height=Math.round((bottom-top)*width/384),factor=width/384;
   const anchor:[number,number]=grove?[GROVE_ANCHOR[0]*factor,GROVE_ANCHOR[1]*factor]:[width/2,(colorGround?325:bush?310:style==='grass'?240:style==='wet'?225:160)*factor];
   for(let variant=0;variant<4;variant++){

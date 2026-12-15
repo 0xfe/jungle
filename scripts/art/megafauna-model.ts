@@ -1,3 +1,5 @@
+/** Tiger, hippo and bison bodies with shared planted gait and species-specific posture. */
+import { plantedStep } from './gait';
 import { feedingBlend, smooth, transformMesh } from './pose-tools';
 import { bone, ellipsoid, type Mesh, type RGB, type V3 } from '../../src/iso/bake/mesh';
 const TAU=Math.PI*2,ink:RGB=[30,28,24],ivory:RGB=[235,223,190];
@@ -5,9 +7,9 @@ const TAU=Math.PI*2,ink:RGB=[30,28,24],ivory:RGB=[235,223,190];
 function legs(m:Mesh,p:number,moving:boolean,run:boolean,hip:number,width:number,height:number,excursion:number,color:RGB,thickness:number,hoof=false,amount=1):void {
  for(let i=0;i<4;i++){
   const front=i%2===1,side=i<2?-1:1,phase=(p+(run?[0,.48,.08,.56]:[0,.25,.5,.75])[i]!)%1,stance=run?.36:.66;
-  const u=Math.max(0,(phase-stance)/(1-stance));
-  const fore=moving?(phase<stance?.5-phase/stance:-.5+u*u*(3-2*u))*excursion*amount:0,lift=moving?Math.sin(u*Math.PI)*(run?.17:.065)*amount:0;
-  const x=front?hip:-hip,foot:V3=[x+fore,side*width,.065+lift],knee:V3=[x+fore*.38,side*width,height*.46+lift*.4];
+  const {fore,lift}=plantedStep(phase,stance,moving?excursion*amount:0,moving?(run?.17:.065)*amount:0);
+  const x=front?hip:-hip,foot:V3=[x+fore,side*width,(hoof?.055:.075)+lift];
+  const knee:V3=[x+fore*.4+(front?1:-1)*(.047+lift*.56),side*width,height*.46+lift*.44];
   bone(m,[x,side*width*.9,height],knee,thickness,color);bone(m,knee,foot,thickness*.73,color);
   ellipsoid(m,foot,[thickness*1.3,thickness,hoof?.055:.075],hoof?ink:color);
   if(!hoof)for(let j=-1;j<=1;j++)ellipsoid(m,[foot[0]+thickness,foot[1]+j*thickness*.5,foot[2]-.012],[.025,.022,.018],ivory);
@@ -37,7 +39,7 @@ export function tigerMesh(clip:string,p:number,form=0):Mesh {
  ellipsoid(m,[.95,0,.71-low+bob-roar],[.13,.14,.047],white);
  if(roar>.015){ellipsoid(m,[.96,0,.73-low+bob-roar*.5],[.09,.1,roar*.5],ink);for(const side of [-1,1])bone(m,[1,side*.055,.753-low+bob],[1,side*.055,.70-low+bob],.014,ivory);}
  let last:V3=[-.62,0,.69-low+bob];
- for(let i=1;i<=12;i++){const t=i/12,next:V3=[-.62-t*.72,Math.sin(t*2.8+p*TAU)*.12*t,.69-low+bob-t*.22+Math.sin(t*Math.PI)*.08];bone(m,last,next,.042*(1-t*.45),i%3===0?ink:fur);last=next;}
+ for(let i=1;i<=12;i++){const t=i/12,next:V3=[-.62-t*.72,Math.sin(p*TAU-t*2.8)*.15*t,.69-low+bob-t*.22+Math.sin(t*Math.PI)*.08];bone(m,last,next,.042*(1-t*.45),i%3===0?ink:fur);last=next;}
  return m;
 }
 /** Clip submerged geometry against one water plane, keeping eyes/nostrils above it. */
@@ -132,7 +134,7 @@ export function bisonMesh(clip:string,p:number,form=0):Mesh {
   for(let j=1;j<points.length;j++)bone(m,points[j-1]!,points[j]!,[.052,.037,.019][j-1]!,j===3?[100,101,91]:ivory);
  }
  bone(m,[-.77,0,.86],[-.94,wave*.06,.39],.025,fur);ellipsoid(m,[-.94,wave*.06,.34],[.06,.047,.095],dark);
- if(moving)transformMesh(m,([x,y,z])=>[x,y+Math.sin(p*TAU)*.016*smooth((z-.1)/.5),z+Math.sin(p*TAU*2)*.009*Math.max(0,x)]);
+ if(moving)transformMesh(m,([x,y,z])=>[x,y+Math.sin(p*TAU)*.016*smooth((z-.1)/.5),z+Math.sin(p*TAU*2)*.009*Math.max(0,x)*smooth((z-.14)/.5)]);
  if(form)reshape(m,.92,.94);
  return m;
 }

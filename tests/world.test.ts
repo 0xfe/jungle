@@ -1,3 +1,4 @@
+/** Finite fixture, ecological continuity and locomotion regressions. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, updateWorld, waterAt, HABITATS, climateAt, walkable, WORLD_SIZE } from '../src/jungle/world';
@@ -43,7 +44,12 @@ test('tree trunks and deep water block walking, rain changes movement speed', ()
   assert.equal(walkable(world, tree.x, tree.y), false);
   assert.equal(walkable(world, 1.17, .71), false);
   const rainy = createWorld(); rainy.weather = 'rain';
-  for (const w of [world, rainy]) Object.assign(w.deer[0]!, { x: 1.1, y: 1.5, target: { x: 1.5, y: 1.5 }, state: 'walk', timer: 10, heading: 0 });
+  // Use a solo walk so the second deer at (1.4, 1.53) cannot block either trial.
+  for (const w of [world, rainy]) {
+    w.deer = w.deer.slice(0, 1);
+    Object.assign(w.deer[0]!, { x: 1.1, y: 1.5, target: { x: 1.5, y: 1.5 }, state: 'walk', timer: 10, heading: 0 });
+  }
   for (let i = 0; i < 60; i++) { updateWorld(world, 1 / 60); updateWorld(rainy, 1 / 60); }
+  assert.ok(world.deer[0]!.x > 1.1);
   assert.ok(rainy.deer[0]!.x > world.deer[0]!.x);
 });

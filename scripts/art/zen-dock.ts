@@ -1,3 +1,4 @@
+/** Retained sanctuary dock geometry and camera. */
 import { cross, sub, unit, type Mesh, type V3, type RGB } from '../../src/iso/bake/mesh';
 import { bakeMesh } from '../../src/iso/bake/rasterize';
 import type { BakeSprite } from '../../src/iso/bake/atlas';
@@ -30,5 +31,5 @@ export function bakeZenDock():BakeSprite {
  // Two shallow steps meet the muddy approach at the dry end.
  beam(0,.73,.015,.31,.085,.055,[138,105,69]);
  beam(0,.64,.06,.31,.06,.055,[155,116,73]);
- return {id:'zen-dock',anchor:[72,91],frames:[bakeMesh(mesh,0,{width:144,height:128,anchor:[72,91],scale:48*Math.SQRT2})]};
+ return {id:'zen-dock',anchor:[108,137],frames:[bakeMesh(mesh,0,{width:216,height:192,anchor:[108,137],scale:72*Math.SQRT2})]};
 }

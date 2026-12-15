@@ -199,6 +199,6 @@ test('the site delivers a compressed shared-region atlas and omits the raw inspe
  await buildSite(root);const first=await verifyBuild(join(root,'dist')),files=Object.keys(first.files),packed=files.find(p=>p.endsWith('.atlas'));
  assert.ok(packed);assert.ok(!files.some(p=>/jungle.*\.json$/.test(p)));
  const {gunzipSync}=await import('node:zlib');const data=JSON.parse(gunzipSync(await readFile(join(root,'dist',packed))));
- assert.equal(data.format,'jungle-atlas-1');assert.equal(data.sprites[0][0],'sample');assert.deepEqual(data.regions,[1,1,2,2]);
+ assert.equal(data.format,'jungle-atlas-2');assert.equal(data.sprites[0][0],'sample');assert.deepEqual(data.regions,[1,1,2,2]);
  await buildSite(root);assert.deepEqual(await verifyBuild(join(root,'dist')),first);
 });

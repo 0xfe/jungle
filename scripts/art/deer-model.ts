@@ -1,3 +1,5 @@
+/** Articulated deer with distance-locked hoof placements and folded rest poses. */
+import { plantedStep } from './gait';
 import { restingPose } from './repose';
 import { add, bone, ellipsoid, type Mesh, type V3, type RGB } from '../../src/iso/bake/mesh';
 import { TAU, type DeerClip } from '../../src/jungle/animation';
@@ -16,12 +18,12 @@ export function deerPose(clip: DeerClip | 'lieDown' | 'lying' | 'shift', phase: 
     const p = (phase + (run ? [0, .48, .08, .56] : [0, .25, .5, .75])[i]!) % 1;
     const stance = run ? .36 : .66;
     const stride = run ? .75 : walk ? .38 : pivot ? .08 : 0;
-    const swing = Math.max(0, (p - stance) / (1 - stance));
-    const fore = p < stance ? .5 - p / stance : -.5 + swing * swing * (3 - 2 * swing);
-    const lift = (walk || run || pivot) && p > stance ? Math.sin((p - stance) / (1 - stance) * Math.PI) * (run ? .22 : walk ? .1 : .04) : 0;
+    const {fore, lift} = plantedStep(p, stance, stride, run ? .22 : walk ? .1 : pivot ? .04 : 0);
     const hip: V3 = [x!, y!, .8 + bob];
-    const foot: V3 = [x! + fore * stride, y! * 1.16, .04 + lift];
-    const knee: V3 = [x! + fore * stride * .4 + (x! > 0 ? .055 : -.115), y! * 1.05, .4 + lift * .35 + bob];
+    const foot: V3 = [x! + fore, y! * 1.16, .04 + lift];
+    // Fold the carpus forward and the hind hock back as the hoof clears the ground.
+    const flex = x! > 0 ? .055 + .65 * lift : -.115 - .48 * lift;
+    const knee: V3 = [x! + fore * .4 + flex, y! * 1.05, .4 + lift * .42 + bob];
     const mix=(a:V3,b:V3):V3=>a.map((v,i)=>v+(b[i]!-v)*rest.amount) as unknown as V3;
     hips.push(hip);feet.push(mix(foot,[x!>0?.12:-.18,y!*.9,.045]));
     knees.push(mix(knee,[x!>0?.53:-.54,y!*1.3,.085+rest.shift*.025]));
@@ -60,6 +62,7 @@ export function deerMesh(clip: DeerClip | 'lieDown' | 'lying' | 'shift', phase: 
   ellipsoid(mesh, [.28, 0, .73 + b], [.18, .207, .16], cream);
   for (let i = 0; i < 4; i++) {
     bone(mesh, pose.hips[i]!, pose.knees[i]!, i % 2 ? .06 : .075, fur);
+    ellipsoid(mesh, pose.knees[i]!, [.041, .039, .053], fur, undefined, undefined, 7, 4);
     bone(mesh, pose.knees[i]!, pose.feet[i]!, .031, [137, 91, 48]);
     ellipsoid(mesh, add(pose.feet[i]!, [.015, 0, -.009]), [.055, .041, .038], hoof, undefined, undefined, 8, 6);
   }
@@ -85,8 +88,12 @@ export function deerMesh(clip: DeerClip | 'lieDown' | 'lying' | 'shift', phase: 
   // The mature buck has branched antlers; doe and fawn forms keep clean crowns.
   if(form===0)for(const side of [-1,1]){
     const a=headPoint(-.09,side*.065,.10),b=headPoint(-.18,side*.14,.40),c=headPoint(-.23,side*.24,.55);
-    bone(mesh,a,b,.024,[133,102,63]);bone(mesh,b,c,.017,[177,144,92]);
-    bone(mesh,headPoint(-.15,side*.11,.29),headPoint(-.06,side*.20,.45),.015,[177,144,92]);
+    // Keep the beam and fork connected when the tapered tips fall between
+    // texel centers at oblique headings.
+    bone(mesh,a,b,.032,[133,102,63]);
+    ellipsoid(mesh,b,[.032,.032,.032],[157,120,76],undefined,undefined,8,6);
+    bone(mesh,b,c,.027,[177,144,92]);
+    bone(mesh,headPoint(-.15,side*.11,.29),headPoint(-.06,side*.20,.45),.024,[177,144,92]);
   }
   bone(mesh, [-.6, 0, .91 + b], [-.77, .025 * Math.sin(phase * TAU), 1.02 + b], .065, cream);
   return mesh;

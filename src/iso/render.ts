@@ -1,3 +1,4 @@
+/** Shared draw contracts, CPU compositing and animation region lookup. */
 import { quadUV, type QuadCorners } from './quad';
 export type Color = readonly [number, number, number, number];
 export interface PixelImage { width: number; height: number; data: Uint8Array }
@@ -64,6 +65,10 @@ export class MemoryRenderer implements Renderer {
 /** Optional frame indirection shares repeated atlas rectangles without changing playback. */
 export interface SpriteFrames { frames:Region[]; frameIndices?:number[] }
 export function spriteRegion(sprite:SpriteFrames,frame:number):Region {
- const i=frame%(sprite.frameIndices?.length??sprite.frames.length);
+ // Reverse motion and pre-roll before time zero must wrap to the last
+ // registered pose, including when compacted timelines repeat a region.
+ const count=sprite.frameIndices?.length??sprite.frames.length;
+ const offset=frame%count;
+ const i=offset<0?offset+count:offset;
  return sprite.frames[sprite.frameIndices?.[i]??i]!;
 }

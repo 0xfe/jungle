@@ -1,3 +1,6 @@
+/** Island presentation and the shared atlas contract. */
+import { drawWildlifeShadow } from './wildlife-shadow';
+import { emptyFrame } from './atlas-parts';
 import { animalForm,animalPrefix } from './animal-appearance';
 import type { VolcanoLavaArt } from './volcano-animation';
 import { restingSprite } from './resting';
@@ -9,6 +12,7 @@ import { DEER_CLIPS, directionIndex, PLANT_FPS, HEAD_SECONDS, angleDelta } from 
 import { SpatialGrid } from '../iso/spatial';
 export interface Sprite extends SpriteFrames { width: number; height: number; anchor: [number, number] }
 export interface AtlasManifest {
+  emptyRegions?: number[];
   animalClips?:Record<string,{parts:string[];frames:number}>; zenParts?:Record<string,string[]>; spacecraftParts?:Record<string,string[]>; volcanoLava?:VolcanoLavaArt[]; version: number; width: number; height: number; sprites: Record<string, Sprite>; stats?: { frames: number; uniqueFrames: number; rgbaBytes: number; occupiedPixels: number } }
 export interface View { width: number; height: number; panX: number; panY: number; zoom: number; grid: boolean }
 
@@ -66,7 +70,9 @@ export function composeScene(world: World, atlas: AtlasManifest, view: View, alp
     const x = px - s.anchor[0] * z, y = py - s.anchor[1] * z, width = s.width * z, height = s.height * z;
     // Cull before constructing a command or choosing its animation frame.
     if (x + width <= 0 || y + height <= 0 || x >= view.width || y >= view.height) return;
-    commands.push({ id, x, y, width, height, region: spriteRegion(s,frame), color: [255, 255, 255, Math.round(alpha * 255)], layer, depth, flip });
+    const region = spriteRegion(s,frame);
+    if (emptyFrame(atlas, region)) return;
+    commands.push({ id, x, y, width, height, region, color: [255, 255, 255, Math.round(alpha * 255)], layer, depth, flip });
   };
   sprite('island-shadow', 'island-shadow', WORLD_SIZE.width / 2, WORLD_SIZE.height / 2, 1, 0, -2, 0);
   for (const tile of world.tiles) {
@@ -97,11 +103,16 @@ export function composeScene(world: World, atlas: AtlasManifest, view: View, alp
   });
   for (const deer of world.deer) {
     const d = sampleDeer(deer, alpha);
+    const mask = atlas.sprites.shadow?.frames[0];
+    if (mask) drawWildlifeShadow({ commands, screen, width: view.width, height: view.height, mask, scale: fit,
+      light: world.weather === 'sun' ? 1 : world.weather === 'rain' ? 0 : .22, dusk: Number(world.weather === 'dusk') },
+      { ...d, id: deer.id, kind: 'deer', size: deer.size, action: d.state, phase: d.gait, resting: deer.repose?.active });
+
     if(deer.repose.active){
       const rest=restingSprite('deer',deer.repose,d.heading,alpha,animalForm('deer',deer.coat,deer.juvenile));
       sprite(deer.id,rest.name,d.x,d.y,1.05*deer.size,rest.frame,2,d.x+d.y);continue;
     }
-    sprite(`${deer.id}-shadow`, 'shadow', d.x, d.y, .4*deer.size, 0, 1, d.x + d.y, false, .35);
+
     const clip = d.state === 'lower' ? 'raise' : d.state, count = DEER_CLIPS[clip];
     let phase = d.state === 'walk' || d.state === 'run' || d.state === 'turn' ? d.gait % 1 : ((time + deer.phase) / 1.2) % 1;
     let frame = Math.floor(phase * count);

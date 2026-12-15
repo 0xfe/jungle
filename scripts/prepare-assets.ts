@@ -126,15 +126,39 @@ for(let i=0;i<formIDs.length;i++){
 for(let v=0;v<4;v++)inputs.push({id:`vine-${v}`,anchor:[16,86],frames:vineFrames(v)});
 // Match the denser animal atlas to the pixel scale of newer rigs, preserving
 // logical dimensions below. Bake directly at this resolution, never blur frames.
-const camera = { width: 72, height: 72, anchor: [36, 55] as [number, number], scale: 21 };
+const wildlifeDensity = 1.2;
+/** Change raster density around the projected foot, independently of world size. */
+function animalCamera(size:number, bottom:number, scale:number) {
+ const radius = Math.ceil(size * wildlifeDensity / 2);
+ return {width:radius*2,height:radius*2,anchor:[radius,Math.round(bottom*wildlifeDensity)] as [number,number],scale:scale*wildlifeDensity};
+}
+const camera = animalCamera(72,55,21);
 // Hash camera/clip assembly separately so packing edits reuse raw poses, while
 // camera, phase, clip-list or rig edits always invalidate those cached frames.
 const ownSource=await readFile('scripts/prepare-assets.ts','utf8');
 const frameAssembly=ownSource.slice(ownSource.indexOf('// Match the denser animal atlas'),ownSource.indexOf("\ninputs.push({id:'scavenging-remains'"));
-const frameKey=sha(frameAssembly+JSON.stringify(Object.fromEntries(Object.entries(sources).filter(([p])=>![...streamArt,'scripts/prepare-assets.ts','scripts/art/sprite-pieces.ts','src/iso/bake/atlas.ts'].includes(p)))));
+/** Split the three rig families at their entry points. Changes to shared
+ * geometry, pose tools, gait or trimming always invalidate all families. */
+function frameKey(name:string):string {
+ const family=name.startsWith('deer-')||name.startsWith('repose-deer-')?'deer':
+   name.startsWith('legacy-')||name.startsWith('repose-jaguar-')?'wildlife':'ecology';
+ const dependencies=Object.entries(sources).filter(([path])=>{
+  if(path.endsWith('-model.ts')){
+   if(path==='scripts/art/deer-model.ts')return family==='deer';
+   if(path==='scripts/art/wildlife-model.ts')return family==='wildlife';
+   return family==='ecology';
+  }
+  if(path.startsWith('assets/'))return false;
+  if(path.startsWith('scripts/art/zen')||path.startsWith('scripts/art/landscape-'))return false;
+  return ![...streamArt,'scripts/prepare-assets.ts','scripts/art/sprite-pieces.ts',
+    'scripts/art/space-visitors.ts','scripts/art/volcanoes.ts','scripts/art/wind.ts'].includes(path);
+ });
+ return sha(frameAssembly+JSON.stringify(dependencies));
+}
 async function appendFrames(name:string,make:(out:BakeSprite[])=>void):Promise<void>{
- const frames=await cachedAnimalFrames('artifacts/.animal-cache',name,frameKey,()=>{const out:BakeSprite[]=[];make(out);return out;});
+ const frames=await cachedAnimalFrames('artifacts/.animal-cache',name,frameKey(name),()=>{const out:BakeSprite[]=[];make(out);return out.map(trimClip);});
  inputs.push(...frames);
+ console.log(`Prepared ${name} (${Math.round((performance.now()-started)/1000)}s)`);
 }
 for(const form of animalForms('deer'))await appendFrames(`deer-${form}`,out=>{for (const [clip, count] of Object.entries(DEER_CLIPS) as [keyof typeof DEER_CLIPS, number][]) {
   // Reuse posed geometry across directions: only the view changes.
@@ -145,10 +169,10 @@ for(const form of animalForms('deer'))await appendFrames(`deer-${form}`,out=>{fo
   });
 }
 });
-const wildlifeCamera={width:80,height:80,anchor:[40,65] as [number,number],scale:28};
+
 for(const kind of ['toucan','orangutan','jaguar'] as WildlifeKind[])for(const form of animalForms(kind)){
  await appendFrames(`legacy-${kind}-${form}`,out=>{
- const camera={...wildlifeCamera,scale:kind==='jaguar'?25:28};
+ const camera=animalCamera(80,65,kind==='jaguar'?25:28);
  const clips:WildlifeClip[]=kind==='orangutan'?['rest','travel','climb','feed','groom']:kind==='jaguar'?['rest','travel','chase','stalk','crouch','uncrouch','groom','feed']:['rest','travel','takeoff','land','preen','feed'];
  for(const clip of clips){const count=WILDLIFE_CLIPS[clip],poses=Array.from({length:count},(_,i)=>wildlifeMesh(kind,clip,i/((quietAction(clip)||['takeoff','land','crouch','uncrouch'].includes(clip))?count-1:count),form));
   for(let direction=0;direction<16;direction++)out.push({id:`${animalPrefix(kind,form)}-${clip}-${direction}`,anchor:camera.anchor,frames:poses.map(mesh=>bakeMesh(mesh,direction/16*TAU,camera))});
@@ -158,7 +182,7 @@ for(const kind of ['toucan','orangutan','jaguar'] as WildlifeKind[])for(const fo
 for(const kind of ECO_KINDS)for(const form of animalForms(kind)){
  await appendFrames(`ecology-${kind}-${form}`,out=>{
  const prefix=animalPrefix(kind,form);
- const spec=ECO_SPECS[kind],camera={width:112,height:112,anchor:[56,87] as [number,number],scale:kind==='blackBear'?BEAR_MOTION.bakeScale:kind==='elephant'?17.5:spec.cameraScale};
+ const spec=ECO_SPECS[kind],camera=animalCamera(112,87,kind==='blackBear'?BEAR_MOTION.bakeScale:kind==='elephant'?17.5:spec.cameraScale);
  for(const [clip,count] of Object.entries(ecoClips(kind))){
   const poses=Array.from({length:count},(_,i)=>ecologyMesh(kind,clip,i/(animalOneShot(kind,clip)?count-1:count),form));
   for(let d=0;d<spec.directions;d++){
@@ -175,7 +199,7 @@ for(const kind of ECO_KINDS)for(const form of animalForms(kind)){
 for(const kind of ['deer','zebra','jaguar','blackBear','wolf','tiger'] as const)for(const form of animalForms(kind)){
  await appendFrames(`repose-${kind}-${form}`,out=>{
  const scale=kind==='deer'?21:kind==='jaguar'?25:kind==='blackBear'?BEAR_MOTION.bakeScale:ECO_SPECS[kind].cameraScale;
- const camera={width:112,height:112,anchor:[56,87] as [number,number],scale};
+ const camera=animalCamera(112,87,scale);
  for(const [clip,count] of Object.entries(REPOSE_CLIPS)){
   const poses=Array.from({length:count},(_,i)=>kind==='deer'?deerMesh(clip as keyof typeof REPOSE_CLIPS,i/(clip==='lieDown'?count-1:count),form):
    kind==='jaguar'?wildlifeMesh(kind,clip as keyof typeof REPOSE_CLIPS,i/(clip==='lieDown'?count-1:count),form):ecologyMesh(kind,clip,i/(clip==='lieDown'?count-1:count),form));
@@ -245,8 +269,8 @@ for (const [biome, habitat] of HABITATS.entries()) {
       }
       if (rgba) data.set(rgba, (py * w + px) * 4);
     }
-    const compact=await sharp(data,{raw:{width:w,height:h,channels:4}}).resize(w/2,h/2,{kernel:'nearest'}).raw().toBuffer();
-    inputs.push({ id: `ground-${biome}-${tx}-${ty}`, anchor: [48, 0], trim: false, frames: [{ width: w/2, height: h/2, data:compact }] });
+    const compact=await sharp(data,{raw:{width:w,height:h,channels:4}}).resize(108,65,{fit:'fill',kernel:'nearest'}).raw().toBuffer();
+    inputs.push({ id: `ground-${biome}-${tx}-${ty}`, anchor: [54, 0], trim: false, frames: [{ width: 108, height: 65, data:compact }] });
   }
 }
 // Reusable opaque surface textures, mapped onto sloping terrain quads at runtime.
@@ -255,7 +279,7 @@ const terrainColors = [
   ['788172', '8c9281', '9aa08d'], ['4caaa0', '64b7a7', '77c1ae'], ['287c85', '308990', '38969a'],
 ];
 for (let material = 0; material < terrainColors.length; material++) for (let variant = 0; variant < 4; variant++) {
-  const size = 64, data = new Uint8Array(size * size * 4);
+  const size = 80, data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const grain = hash(x >> 1, y >> 1, material * 177 + variant * 83 + 119);
     data.set(rgb(terrainColors[material]![Math.floor(grain * 3)]!), (y * size + x) * 4);
@@ -264,7 +288,7 @@ for (let material = 0; material < terrainColors.length; material++) for (let var
 }
 // Shared dithered ecotone textures; fixed bank, never one texture per world tile.
 for(let step=0;step<=GROUND_STEPS;step++)for(let variant=0;variant<2;variant++){
- const size=32,data=new Uint8Array(size*size*4),value=step/8,lo=Math.min(3,Math.floor(value)),t=value-lo;
+ const size=48,data=new Uint8Array(size*size*4),value=step/8,lo=Math.min(3,Math.floor(value)),t=value-lo;
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   const grain=hash(x,y,variant+1701),patch=hash(x>>2,y>>2,variant+2701);
   const mix=Math.max(0,Math.min(1,t+(patch-.5)*.18));
@@ -275,7 +299,7 @@ for(let step=0;step<=GROUND_STEPS;step++)for(let variant=0;variant<2;variant++){
  inputs.push({id:`ground-blend-${step}-${variant}`,anchor:[0,0],trim:false,frames:[{width:size,height:size,data}]});
 }
 for (const [id, width, height, anchor] of [
-  ['shadow', 64, 24, [32, 12]], ['island-shadow', 400, 190, [200, 75]],
+  ['shadow', 128, 48, [64, 24]], ['island-shadow', 400, 190, [200, 75]],
 ] as const) {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -284,14 +308,14 @@ for (const [id, width, height, anchor] of [
   }
   inputs.push({ id, anchor: [...anchor], frames: [{ width, height, data }] });
 }
-// Finite-fixture foliage keeps every registered pose at half texel resolution.
+// Finite-fixture foliage keeps every registered pose at five eighths of source resolution.
 // Streaming uses compound artwork; logical dimensions/roots remain unchanged.
 for(const s of inputs)if(/^(tree|plant)-/.test(s.id)){
  s.frames=await Promise.all(s.frames.map(async f=>{
-  const width=Math.ceil(f.width/2),height=Math.ceil(f.height/2);
+  const width=Math.ceil(f.width*5/8),height=Math.ceil(f.height*5/8);
   const data=await sharp(f.data,{raw:{width:f.width,height:f.height,channels:4}}).resize(width,height,{kernel:'nearest'}).raw().toBuffer();
   return {width,height,data};
- }));s.anchor=[s.anchor[0]/2,s.anchor[1]/2];
+ }));s.anchor=[s.anchor[0]*5/8,s.anchor[1]*5/8];
 }
 // Share exact small pixel blocks across the new large-animal poses, preserving every pixel.
 const animalClips:Record<string,{parts:string[];frames:number}>={};
@@ -304,11 +328,14 @@ function sharedTimeline(piece:BakeSprite,kind:string):BakeSprite {
  const ids=piece.frames.map(frame=>{let id=imageIds.get(frame);if(id===undefined){id=nextImageId++;imageIds.set(frame,id);}return id;});
  const key=`${kind}/${piece.anchor}/${piece.frames[0]!.width},${piece.frames[0]!.height}/${ids}`;
  const existing=timelines.get(key);if(existing)return existing;
+ // A shared timeline can occur in hundreds of different poses. A short
+ // species-local reference avoids repeating the first clip's name in each.
+ piece.id=kind+'-'+timelines.size.toString(36);
  timelines.set(key,piece);sharedInputs.push(piece);return piece;
 }
 for(const source of inputs){
  if(Object.hasOwn(ANIMAL_FORMS,source.id.split('-')[0]!)){
-  const parts=stationarySpritePieces(trimClip(source),2,piecePool).map(p=>sharedTimeline(p,source.id.split('-')[0]!));
+  const parts=stationarySpritePieces(source,2,piecePool).map(p=>sharedTimeline(p,source.id.split('-')[0]!));
   animalClips[source.id]={parts:parts.map(p=>p.id),frames:source.frames.length};
  }else sharedInputs.push(source);
 }
@@ -317,16 +344,51 @@ piecePool.clear();timelines.clear();
 console.log(`Packing ${inputs.length} shared sprite layers…`);
 const { image, manifest } = packAtlas(inputs, 4096, 4096);
 manifest.version=3; // Optional frame indices retain exact timing with compact repeated regions.
-for(const clip of Object.values(animalClips))for(const part of clip.parts)compactSpriteFrames(manifest.sprites[part]!);
+// Interned timelines occur in many clips. Compact each sprite exactly once.
+for(const s of inputs)if(Object.hasOwn(ANIMAL_FORMS,s.id.split('-')[0]!))compactSpriteFrames(manifest.sprites[s.id]!);
 const spacecraftParts:Record<string,string[]>={};
 for(const s of inputs)if(s.id.startsWith('ship-')){const id=s.id.split(':tile:')[0]!;(spacecraftParts[id]??=[]).push(s.id);}
 const zenParts:Record<string,string[]>={};
 for(const s of inputs)if(s.id.startsWith('zen-')){const id=s.id.split(':tile:')[0]!;(zenParts[id]??=[]).push(s.id);}
-Object.assign(manifest,{volcanoLava,spacecraftParts,zenParts,animalClips});
+// A transparent frame can recur in thousands of timelines. Store its coordinate
+// once, so renderers can omit it before allocating a draw command.
+const emptyRegions:number[]=[];
+const inspected=new Set<number>();
+for(const sprite of Object.values(manifest.sprites))for(const region of sprite.frames){
+ const key=region.y*image.width+region.x;
+ if(inspected.has(key))continue;
+ inspected.add(key);
+ let opaque=false;
+ for(let y=0;y<region.height&&!opaque;y++)for(let x=0;x<region.width;x++){
+  if(image.data[(key+y*image.width+x)*4+3]){opaque=true;break;}
+ }
+ if(!opaque)emptyRegions.push(key);
+}
+Object.assign(manifest,{emptyRegions,volcanoLava,spacecraftParts,zenParts,animalClips});
+/** Restore model space once, after trimming. Every piece uses the same density. */
+function logicalScale(id:string):number {
+ const kind=id.split('-')[0]!;
+ if(Object.hasOwn(ANIMAL_FORMS,kind)){
+  const native=kind==='deer'?28/21:kind==='jaguar'?28/25:
+    kind==='blackBear'?BEAR_MOTION.cameraScale/BEAR_MOTION.bakeScale:kind==='elephant'?21/17.5:1;
+  return native/wildlifeDensity;
+ }
+ if(/^zen-(tree|stone|lotus|dock|path)/.test(id))return 1/1.5;
+ if(/^zen-(pagoda|bell)-/.test(id))return .5;
+ if(/^zen-(monk|duck|koi|pelican)-/.test(id))return 1/1.25;
+ if(/^volcano-[0-3]$/.test(id))return VOLCANO_ART_SCALE/VOLCANO_TEXEL_SCALE;
+ if(kind==='ship')return 24/22.5;
+ if(id==='stream-shade'||id==='stream-light')return 1/1.5;
+ if(kind==='accent')return 1/1.5;
+ if(kind==='tree'||kind==='plant')return 8/5;
+ if(kind==='patch')return patchLogicalScale(id);
+ if(/^ground-\d/.test(id))return 192/108;
+ return id==='shadow'?.5:1;
+}
 for(const [id,s] of Object.entries(manifest.sprites)){
- if(id.startsWith('ship-')||id.startsWith('alien-')){const factor=id.startsWith('ship-')?24/18:19/15;s.width*=factor;s.height*=factor;s.anchor=[s.anchor[0]*factor,s.anchor[1]*factor];}
- const scale=/^volcano-[0-3]$/.test(id)?VOLCANO_ART_SCALE/VOLCANO_TEXEL_SCALE:/^(tree|plant)-/.test(id)?2:id.startsWith('deer-')?28/21:id.startsWith('jaguar-')?28/25:id.startsWith('blackBear-')?BEAR_MOTION.cameraScale/BEAR_MOTION.bakeScale:id.startsWith('elephant-')?21/17.5:id.startsWith('patch-')?patchLogicalScale(id):/^ground-\d/.test(id)?2:1;
+ const scale=logicalScale(id);
  if(scale!==1){s.width*=scale;s.height*=scale;s.anchor=[s.anchor[0]*scale,s.anchor[1]*scale];}
+ if(/^ground-\d/.test(id))s.height=116;
 }
 // The broad, soft legacy-island shadow needs fewer texels, with the same logical bounds.
 const islandShadow=manifest.sprites['island-shadow']!;islandShadow.width*=2;islandShadow.height*=2;islandShadow.anchor=[islandShadow.anchor[0]*2,islandShadow.anchor[1]*2];
@@ -347,12 +409,13 @@ for(const kind of Object.keys(ANIMAL_FORMS))for(const form of animalForms(kind))
 const model=meshToObj(deerMesh('look',0));
 await writeFile('assets/models/deer.obj', model);
 await sharp(image.data, { raw: { width: image.width, height: image.height, channels: 4 } }).png().toFile('public/assets/jungle.png');
+inputs.length=0;
 const json = JSON.stringify(manifest) + '\n';
 await writeFile('public/assets/jungle.json', json);
-const manifestArchive=gzipSync(json,{level:9});
+const manifestArchive=gzipSync(json,{level:6});
 await writeFile('assets/jungle-manifest.json.gz',manifestArchive);
 const png = await readFile('public/assets/jungle.png');
 const models:Record<string,string>={};for(const kind of [...animalModels,...visitorModels])models[kind]=sha(await readFile(`assets/models/${kind}.obj`));
-await writeFile('assets/derived.json', JSON.stringify({ pipeline: 7, manifestArchive:sha(manifestArchive), fingerprint, sources, atlas: sha(png), manifest: sha(json), model: sha(model), models,
+await writeFile('assets/derived.json', JSON.stringify({ pipeline: 8, manifestArchive:sha(manifestArchive), fingerprint, sources, atlas: sha(png), manifest: sha(json), model: sha(model), models,
   stats: { ...manifest.stats, pngBytes: png.length, width: image.width, height: image.height } }, null, 2) + '\n');
 console.log(`Baked ${manifest.stats.frames} frames (${manifest.stats.uniqueFrames} unique) → ${image.width} × ${image.height}; ${(image.data.length / 1048576).toFixed(2)} MiB RGBA, ${(png.length / 1024).toFixed(0)} KiB PNG; ${((performance.now() - started) / 1000).toFixed(2)}s.`);
