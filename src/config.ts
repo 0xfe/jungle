@@ -286,10 +286,18 @@ export const CONFIG = {
   audio: {
     /** Allow sound on mobile after the explicit Play gesture. */
     mobileEnabled: true,
+    /** Maximum milliseconds for the optional field recordings, concurrent with loading the atlas. */
+    fieldTimeoutMs: 3500,
     /** Initial sound preference when Play starts the loaded scene. */
     enabled: true,
     /** Linear sound levels and the range of quiet intervals in seconds in the stream study. */
     study: { streamGain: .21, gustGain: .38, dripGain: .34, quietMinSeconds: 5, quietMaxSeconds: 12 },
+    /** Seconds between phrases, probability of an answer, cooldown lifetime, caller cap and lead level. */
+    flock: { quietMinSeconds: 6, quietMaxSeconds: 9.5, replyChance: .34, historySeconds: 16, maxHistory: 64, leadGain: .85 },
+    /** Linear levels at the reference environment slider position, and segment handoff time in seconds. */
+    spatial: { forestGain: .16, currentGain: .24, pondGain: .16, duskGain: 2.3, referenceVolume: .05, handoff: .25,
+      /** Scale the M1 gust against the recorded ambient bed. */
+      rustleScale: .68 },
     levels: {
       /** Master volume, 0–1, before the mixer's fixed headroom gain. */
       master: .6,
@@ -384,6 +392,11 @@ export function validateConfig(c:typeof CONFIG=CONFIG):void {
   require(c.streamStudy.zoom>=c.camera.minZoom&&c.streamStudy.zoom<=c.camera.maxZoom,'study zoom must fit the camera range');
   require(c.streamStudy.gustInterval>=10&&c.streamStudy.dripInterval>=5,'stream study intervals must leave time for events to settle');
   require(c.audio.study.quietMinSeconds>0&&c.audio.study.quietMaxSeconds>=c.audio.study.quietMinSeconds,'study pauses must be positive and ordered');
+  const { flock, spatial } = c.audio;
+  require(flock.quietMinSeconds > 0 && flock.quietMaxSeconds >= flock.quietMinSeconds && flock.replyChance <= 1,
+    'invalid flock pauses or reply probability');
+  require(Number.isInteger(flock.maxHistory) && flock.maxHistory > 0 && flock.historySeconds > 0, 'invalid caller history');
+  require(spatial.referenceVolume > 0 && spatial.handoff > 0, 'invalid spatial mix reference or fade');
   require(c.world.opening.outerRadius>c.world.opening.innerRadius,'opening.outerRadius must exceed innerRadius');
   require(c.world.rivers.spacing>=20&&c.world.rivers.width>=.6&&c.world.rivers.width<=2&&c.world.rivers.speed>0,'rivers need spacing >=20, width 0.6–2 and positive flow');
   require(c.world.opening.plants<=1&&c.world.opening.animals<=1,'opening density fractions must be <=1');

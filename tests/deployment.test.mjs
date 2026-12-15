@@ -1,3 +1,4 @@
+/** Exercise static build integrity and deployment behavior in disposable fixtures. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, cp, rm } from 'node:fs/promises';
@@ -37,6 +38,27 @@ async function fixture(t) {
 }
 
 const entry = (files, name) => Object.keys(files).find(path => path.startsWith(`assets/${name}-`) && !path.endsWith('.map'));
+
+test('field takes may be omitted but published recordings require credits and checked sources', async t => {
+  const root = await fixture(t);
+  const source = join(root, 'assets/source/audio/forest'), derived = join(root, 'public/assets/audio/forest');
+  await mkdir(source);
+  await mkdir(derived);
+  await writeFile(join(root, 'src/main.ts'), 'globalThis.clips = __FIELD_AUDIO__;');
+  const data = Buffer.from('sample');
+  const file = { source: 'input.mp3', output: 'forest.wav', sourceSha256: sha256(data), outputSha256: sha256(data) };
+  await writeFile(join(source, 'provenance.json'), JSON.stringify({ files: [file] }));
+  await writeFile(join(source, file.source), data);
+  await writeFile(join(derived, file.output), data);
+  await assert.rejects(buildSite(root), /credits/);
+  await writeFile(join(derived, 'ATTRIBUTION.txt'), 'Fixture credits');
+  await buildSite(root);
+  const { files } = await verifyBuild(join(root, 'dist'));
+  const js = await readFile(join(root, 'dist', entry(files, 'app')), 'utf8');
+  assert.ok(js.includes('./' + entry(files, 'forest').slice('assets/'.length)));
+  await writeFile(join(source, file.source), 'changed');
+  await assert.rejects(buildSite(root), /provenance mismatch/);
+});
 
 test('build metadata identifies archives, clean revisions and modified configuration', async t => {
   const root = await fixture(t);

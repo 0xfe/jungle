@@ -22,7 +22,7 @@ export interface SoundTuning {
  intervalScale:number;
 }
 export interface SoundBuffer { sampleRate:number; channels:Float32Array[]; loop:boolean }
-export function synthesize(kind:SoundKind, sampleRate=24000, seed=123, tuning:Partial<SoundTuning>={}):SoundBuffer {
+export function synthesize(kind:SoundKind, sampleRate=24000, seed=123, tuning:Partial<SoundTuning>={}, layered=false):SoundBuffer {
  // This low-register bed needs no ultrasonic bandwidth; share compact PCM everywhere.
  if(kind==='zen')sampleRate=Math.min(sampleRate,8000);
  const loop=['leaves','water','rain','insects','hover','zen'].includes(kind);
@@ -41,7 +41,18 @@ export function synthesize(kind:SoundKind, sampleRate=24000, seed=123, tuning:Pa
    if(kind==='leaves')value=(mid-low)*.7*slow+low*.35;
    if(kind==='water')value=low*1.5*slow+(noise-mid)*.04;
    if(kind==='rain')value=(mid*.55+noise*.14)*(.8+.2*Math.sin(rt*Math.PI*2/seconds*2));
-   if(kind==='insects')value=Math.sin(t*Math.PI*2*3600*pitch)*Math.pow(Math.max(0,Math.sin(rt*Math.PI*2*2)),12)*.025;
+   if(kind==='insects'){
+    if (layered) {
+     // Offset two chirring groups in each ear. Their pulse rates drift as they swell and recede.
+     const swell = Math.sin(rt * 1.16 + channel * 2.6 + Math.sin(rt * 1.85));
+     const pulse = .5 + .5 * Math.sin(rt * 87 + 4 * swell + channel);
+     const ticks = Math.max(0, Math.sin(rt * 36 + Math.sin(rt * 4 + channel) * 2));
+     const hum = Math.sin(t * Math.PI * 2 * (3260 + channel * 127) * pitch + 6 * swell);
+     const chirp = Math.sin(t * Math.PI * 2 * (4260 - channel * 214) * pitch + 3 * pulse);
+     value = .009 * hum * (.42 + .32 * swell) * pulse + .007 * chirp * ticks * ticks * (.5 - .42 * swell)
+       + .002 * (noise - mid) * pulse;
+    } else value=Math.sin(t*Math.PI*2*3600*pitch)*Math.pow(Math.max(0,Math.sin(rt*Math.PI*2*2)),12)*.025;
+   }
    if(kind==='step'){const envelope=Math.sin(Math.PI*t/seconds)**2*Math.exp(-rt*22);value=(low*4+mid)*envelope;}
    const envelope=Math.sin(Math.PI*t/seconds)**2;
    if(kind==='bird'){

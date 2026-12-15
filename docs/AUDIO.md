@@ -1,10 +1,32 @@
 # Soundscapes and the reusable audio library
 
-Sound is **on by default after Play on every platform**, with master **60%**, environment **5%** and wildlife **80%**. The top-right speaker button remains visible when Enter/Return hides the main menu. Settings contains the same mute control and the three volume sliders. The initial scene has a quiet leaf/water bed underneath independent bird phrases, with steps, rain and dusk insects joining as appropriate.
+Sound is **on by default after Play on every platform**, with master **60%**, environment **5%** and wildlife **80%**. The top-right speaker button remains visible when Enter/Return hides the main menu. Settings contains the same mute control and the three volume sliders. The default mix combines field recordings and synthesis. Nearby birds take turns. Dusk brings up insects and lengthens the rests between calls.
 
 `CONFIG.audio.enabled` and `mobileEnabled` default to true. The loaded scene waits behind a centered Play button; no audio context is started during loading or while waiting. Play enables audio within its click gesture. The top-right speaker button can mute it afterward.
 
 The application retries audio on later clicks/keypresses if the browser suspends it. A muted preference is never reversed by a gesture. The graph is silent while suspended, paused or hidden, avoiding a queue of calls that would burst out on resume. Browsers may require the first interaction before producing sound; see [autoplay behavior](https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay). The graph is released on page exit and can restart after a back/forward-cache return. Nothing is fetched from a sound service.
+
+## Listen to the mix
+
+Run `npm run dev` and open [the fixed bend](http://localhost:5174/?study=stream&seed=2718&x=-99.73&y=81.34). Append a mix parameter to the URL for comparison. The ordinary moving camera also gets the spatial mix. Only the study adds the synchronized leaf drip and gust.
+
+| Parameter | Playback |
+| --- | --- |
+| `&mix=original` | Original overlapping callers and synthetic environment |
+| `&mix=m1` | The [first study](STREAM-STUDY.md) with a single stream voice and shared rest |
+| `&mix=spacing` | Coordinated calls over the original beds with the synthetic bird bank |
+| `&mix=synthesis` | Spatial mix with procedural alternatives for all six optional takes |
+| Omit the parameter | Spatial mix with available field recordings |
+
+```sh
+npm run test:focus -- audio
+npm run test:watch -- audio
+npm run audio:study
+npm run audio:study -- --bend
+npm run audio:study -- --review
+```
+
+`audio:study` writes 24 kHz stereo WAVs and JSON logs under `artifacts/listening/`. The default compares four real cameras, M1, the synthetic fallback and a 40-second walk. `--bend` skips the other cameras. `--review` renders a ten-minute stay. These runs skip the atlas. See [M2 listening results](LISTENING.md) for levels, timings, limitations and the review procedure.
 
 ## Layers and reuse
 
@@ -12,6 +34,9 @@ The application retries audio on later clicks/keypresses if the browser suspends
 | --- | --- |
 | `src/audio/synthesis.ts` | Pure deterministic stereo PCM synthesis, independent of DOM/Web Audio |
 | `src/audio/mixer.ts` | `SoundScene`, `SoundEmitter`, `SoundFrame`, `AudioSink`, bounded `Soundscape` planner and in-memory sink |
+| `src/audio/flock.ts` | Group pauses, answers, recorded phrase choices and bounded caller history |
+| `src/audio/spatial.ts` | Stable water voices, crossfades and weather balance |
+| `src/audio/field.ts` | Optional PCM validation and loop phases |
 | `src/audio/web-audio.ts` | Lazy browser adapter: shared buffers, gain automation, stereo panning, compressor, bounded voices and disposal |
 | `src/jungle/sound.ts` | Application adapter: weather/canopy/water near the camera and agent stride phases become a generic sound scene |
 
@@ -28,16 +53,28 @@ output.apply(planner.update({x:0, y:0, canopy:1, water:.2, rain:0,
 
 Call `WebAudioSink.enable()` to start or resume; callers that attempt autoplay must also retry from a user gesture when blocked. Its constructor accepts an optional context factory for headless adapter tests. `apply()` uses the audio clock and exponential gain targets: weather/habitat layers ease over .8 seconds, master mute/pause over .12 seconds. Enabling does not create a context or loop per animal. Calls happen at 10 Hz; native audio nodes render continuously between updates.
 
-Four environmental beds and one flight-only propulsion loop feed a master gain and soft-knee compressor. At most 12 effects overlap; completed nodes disconnect immediately. The planner considers only the nearest 32 emitters within five world tiles and replaces its history every update. Steps follow changing stride phases, with a global .18-second spacing floor. Each bird owns an ID-seeded timer and varying pitch; there is no shared chirp gate. A fixed three-voice distant canopy chorus supplies additional overlapping whistles, trills and occasional woodpecker-like drumming, even when visible wildlife is sparse. It represents ambient calls rather than hidden animal agents. Each phrase chooses a new pitch and pause; rain and dusk lengthen pauses. The planner emits at most four events per update. Offscreen/retired IDs do not accumulate. The twelve enabled synthetic buffers plus one mono elephant recording total about 9.57 MiB, under 10 MiB and are included in the UI resource estimate after sound is enabled.
+The jungle adapter passes a `spatial` sample to enable group timing. Supply the spatial settings from `CONFIG.audio` to mix river segments. Plain scenes without this sample keep the original independent caller behavior.
+
+- The planner considers the nearest 32 emitters within five tiles. It retains up to 64 cooldowns for at most 16 seconds. One lead may get a quieter reply. Leaving the area or muting cancels pending replies. Pauses survive emitter churn.
+- Two nearby river segments share a mono recording with separate offsets and speeds. A third voice fades out during a handoff. A diffuse water bed remains around ponds. Intervening tree positions soften calls, footfalls and current. This approximates shelter from the listener's sightline.
+- The wildlife slider controls calls, steps and flight. Environment controls water, wind, insects, rain and nearby sanctuary music. Spatial levels use a curved slider response anchored at 5%. The master reserves 25% headroom. The shared voice budget admits four starts per update and twelve simultaneous effects. Continuous beds are separate.
+
+## Field recordings
+
+Four CC0 sources supply the stereo Borneo forest, Scottish stream, water drop and three different phrases from one wild toucan in Venezuela. These sounds form a composite environment. The droplet source does not specify a leaf. The toucan takes voice the shared `bird` slot, including other birds and distant canopy replies.
+
+- [Sources, authors, exact excerpts, filters and SHA-256 hashes](../assets/source/audio/forest/provenance.json) accompany the retained Freesound HQ MP3 downloads.
+- [Shipped credits](../public/assets/audio/forest/ATTRIBUTION.txt) travel with the site. Reproduce the six WAVs offline with `FFMPEG=/path/to/ffmpeg node scripts/prepare-forest-audio.mjs` using FFmpeg 9.0. Review the manifest diff after conversion.
+- The build fingerprints local files and verifies retained and derived hashes. Omitted takes use synthesis. Browser requests run alongside atlas loading with a shared 3.5-second timeout. Unavailable or malformed files fall back individually.
 
 ## Original sound generation
 
-The background beds and bird calls are **original procedural approximations**. Elephant trumpets use one bundled CC0 wildlife recording. We searched for reusable forest/rain audio, but selected synthesis for the original forest palette. The elephant recording is retained locally with provenance; normal builds do not download audio. The implementation follows the [W3C Web Audio API](https://www.w3.org/TR/webaudio/) graph, buffer, gain automation, stereo panner and compressor contracts.
+The procedural bank remains available for comparison and fallback. It also supplies the weather and many animal effects.
 
 - Leaves: band-limited seeded noise with slow independent gust modulation.
 - Water: a low filtered wash with a faint high-frequency component.
 - Rain: filtered broadband noise; a separate layer so it can blend over leaves/water.
-- Insects: quiet high-frequency pulsed tones for dusk.
+- Insects use two groups with drifting pulse rates per ear at dusk. The original reference keeps its regular pulse.
 - Steps: brief filtered noise with soft attack and exponential decay.
 - Birds: swept whistles, rapid trills, optional lower warbles (disabled by default), noisy chatter and gull-like calls, plus damped wooden taps with changing rhythm for woodpecker-like drumming. Nearby species select a suitable voice; all callers vary playback rate from 0.80–1.24. These are stylized synthesized calls, not species-identification recordings.
 
@@ -45,20 +82,18 @@ Beds synthesize eleven seconds with a half-second overlap, producing 10.5-second
 
 ```sh
 npm run audio:preview  # thirteen synthetic WAVs + elephant.wav + a 30-second forest-chorus.wav mix → artifacts/audio/
-npm test              # PCM, loop seams, planner and injected Web Audio adapter
+npm run test:focus -- audio
 ```
 
-To add a sound: extend the typed bank, author its pure PCM generator (or later add a licensed decoded-buffer source), register it once in the browser bank, and map application events to it. Preserve provenance, bounded voices, zero-ended effect envelopes and loop continuity. Keep synthesis outside the animation loop. Tests verify finite samples, DC offset, headroom, stereo determinism, loop discontinuities, weather layering, panning, pause/mute, history bounds, lazy startup, gain ramps and disposal. Browser QA verifies startup/control behavior; final subjective sound balance still benefits from listening on the intended speakers/headphones.
+The legacy `audio:preview` command exports isolated voices and a constructed chorus for diagnosis. The seeded `audio:study` command uses real streamed worlds. Both approximate panning and omit the browser compressor.
 
-The master uses a fixed 0.75 headroom factor after its user slider. Wildlife and environment controls are independent: the distant bird chorus belongs to wildlife, so the 5% environment setting does not suppress it. `npm run audio:preview` exports the default mix for listening on the intended speakers/headphones. The preview approximates panning and excludes the browser compressor; subjective balance still needs listening on target hardware.
-
-All application audio defaults and individual voice tuning live in [`src/config.ts`](../src/config.ts). The low wobbling warble is disabled; toucans use the clear whistle. The planner filters disabled calls and the browser skips their buffers. See [configuration](CONFIGURATION.md) for gain, speed, duration, pitch, rhythm, texture and interval controls.
+See [configuration](CONFIGURATION.md) and [the central defaults](../src/config.ts) for per-voice controls. The low warble remains disabled.
 
 ## Recorded elephant trumpet
 
-Nearby elephant agents occasionally emit the [CC0 “Elephant voice - trumpeting” recording by தகவலுழவன்](https://commons.wikimedia.org/wiki/File:Elephant_voice_-_trumpeting.ogg), dated 1 February 2011. Source OGG, exact source revision, license links, conversion command and source/derived SHA-256 hashes live in [`assets/source/audio/provenance.json`](../assets/source/audio/provenance.json). The unmodified OGG is retained alongside it. The shipped mono 24 kHz PCM16 WAV has short endpoint fades and half source amplitude; attribution travels with `dist/assets/audio/`. The build verifies both hashes. The later CC0 tiger recording is documented in [megafauna](MEGAFAUNA.md).
+Nearby elephant agents occasionally emit the [CC0 “Elephant voice - trumpeting” recording by தகவலுழவன்](https://commons.wikimedia.org/wiki/File:Elephant_voice_-_trumpeting.ogg), dated 1 February 2011. Source OGG, exact source revision, license links, conversion command and source/derived SHA-256 hashes live in [`assets/source/audio/provenance.json`](../assets/source/audio/provenance.json). The unmodified OGG is retained alongside it. The shipped mono 24 kHz PCM16 WAV has short endpoint fades and half source amplitude; attribution travels with `dist/assets/`. The build verifies both hashes. The later CC0 tiger recording is documented in [megafauna](MEGAFAUNA.md).
 
-`decodePcmWav()` is a small DOM-free decoder for retained PCM16 files. The application injects the decoded recording into `WebAudioSink`; the reusable audio library does not fetch jungle assets. Missing/invalid recordings fail visibly at startup. `npm run audio:preview` uses the same WAV, tuning and planner as the browser.
+`decodePcmWav()` is a small DOM-free decoder for retained PCM16 files. The application injects the decoded recording into `WebAudioSink`; the reusable audio library does not fetch jungle assets. Missing required elephant or tiger recordings fail visibly at startup. `npm run audio:preview` uses the same WAV, tuning and planner as the browser.
 
 Each nearby elephant owns an audio-only ID-seeded caller with an 18–42-second minimum-base spacing (lengthened by rain/dusk), slight rate variation and distance attenuation. Calls belong to the wildlife slider and share the existing voice/history caps. There is no distant elephant chorus, and snakes make no footstep sounds. Muting, pausing, hiding or suspending the audio context does not queue calls for later playback.
 

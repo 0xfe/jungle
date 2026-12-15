@@ -26,6 +26,8 @@ Open **http://localhost:5174** for the full-screen jungle. Once loading finishes
 ```sh
 npm run build          # deterministic assets, typecheck, bundle → dist/
 npm run serve          # serve the existing build
+npm run test:fast      # quick checks without the atlas
+npm run test:watch -- audio  # watch selected tests and their imports
 npm run check          # build, headless tests, PNG/JSON snapshots
 npm run stats          # build, test coverage, code/asset sizes → artifacts/stats.json
 npm run spacecraft:preview # ship/alien contact sheets and complete encounter sequences
@@ -36,6 +38,7 @@ npm run plants:preview # all tree and understory forms
 npm run motion:preview # close-up supported monkey swing sequence
 npm run elephants:preview # staged drinking / spraying pose review
 npm run audio:preview  # generated stereo sound previews
+npm run audio:study    # compare the mixes at four real cameras
 npm run volcanoes:preview # volcano forms, lava and cartoon wildlife effects
 npm run volcanoes:preview -- --motion # animated lava preview
 npm run patches:preview # generated landscape groups and their trunk templates

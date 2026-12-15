@@ -1,3 +1,4 @@
+/** Build the static site, retaining integrity checks and local, content-addressed media. */
 import { gzipSync } from 'node:zlib';
 import { packRuntimeAtlas } from './atlas-pack.mjs';
 import { build } from 'esbuild';
@@ -8,6 +9,32 @@ import { verifyBuild, listFiles, sha256 } from './verify-build.mjs';
 import { buildInfo } from './build-info.mjs';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
+
+/** Unimported assets, including local audio and its attribution, use the same filename policy. */
+function publicName(path, hash) {
+  const ext = extname(path);
+  return basename(path, ext) + '-' + hash.slice(0, 16) + ext;
+}
+
+/** A stripped build can omit field takes. Never publish a substituted or uncredited recording. */
+async function fieldUrls(root) {
+  const files = await listFiles(resolve(root, 'public'));
+  const wavs = files.filter(path => path.startsWith('assets/audio/forest/') && path.endsWith('.wav'));
+  if (!wavs.length) return {};
+  if (!files.includes('assets/audio/forest/ATTRIBUTION.txt')) throw new Error('Missing field recording credits');
+  const source = resolve(root, 'assets/source/audio/forest');
+  const metadata = JSON.parse(await readFile(resolve(source, 'provenance.json'), 'utf8'));
+  const urls = {};
+  for (const path of wavs) {
+    const entry = metadata.files.find(f => f.output === basename(path));
+    if (!entry || sha256(await readFile(resolve(source, entry.source))) !== entry.sourceSha256 ||
+        sha256(await readFile(resolve(root, 'public', path))) !== entry.outputSha256) {
+      throw new Error('Field recording provenance mismatch for ' + path);
+    }
+    urls[basename(path, '.wav')] = './' + publicName(path, entry.outputSha256);
+  }
+  return urls;
+}
 
 /** Produce a self-contained deployment; public source paths stay stable for the baker/tests. */
 export async function buildSite(root = projectRoot, destination = resolve(root, 'dist')) {
@@ -21,6 +48,7 @@ export async function buildSite(root = projectRoot, destination = resolve(root, 
   for (const [path, expected] of [[tiger.sourceFile, tiger.sourceSha256], [tiger.derivedFile, tiger.derivedSha256]]) {
     if (sha256(await readFile(resolve(root, path))) !== expected) throw new Error(`Audio asset hash mismatch: ${path}. Restore the retained tiger asset or update its reviewed provenance.`);
   }
+  const field = await fieldUrls(root);
   await rm(destination, { recursive: true, force: true });
   await mkdir(resolve(destination, 'assets'), { recursive: true });
   destination = await realpath(destination);
@@ -29,7 +57,7 @@ export async function buildSite(root = projectRoot, destination = resolve(root, 
     bundle: true, outdir: resolve(destination, 'assets'), entryNames: '[name]-[hash]',
     assetNames: '[name]-[hash]', chunkNames: 'chunk-[hash]', format: 'esm', target: 'es2022',
     minify: true, sourcemap: true, metafile: true,
-    define: { __BUILD_INFO__: JSON.stringify(metadata) },
+    define: { __BUILD_INFO__: JSON.stringify(metadata), __FIELD_AUDIO__: JSON.stringify(field) },
     loader: { '.png': 'file', '.jpg': 'file', '.jpeg': 'file', '.svg': 'file', '.webp': 'file', '.gif': 'file', '.woff': 'file', '.woff2': 'file' },
     plugins: [{ name: 'asset-urls', setup(builder) {
       builder.onResolve({filter:/\?atlas$/},args=>({path:resolve(args.resolveDir,args.path.slice(0,-6))+'.atlas',namespace:'atlas-url'}));
@@ -59,8 +87,8 @@ export async function buildSite(root = projectRoot, destination = resolve(root, 
   // Retain unimported public files, such as attribution, under a content hash too.
   for (const path of await listFiles(resolve(root, 'public'))) {
     if (path === 'index.html' || urls.has('./' + path)) continue;
-    const data = await readFile(resolve(root, 'public', path)), ext = extname(path);
-    const name = `${basename(path, ext)}-${sha256(data).slice(0, 16)}${ext}`;
+    const data = await readFile(resolve(root, 'public', path));
+    const name = publicName(path, sha256(data));
     await writeFile(resolve(destination, 'assets', name), data);
     urls.set('./' + path, './assets/' + name);
   }

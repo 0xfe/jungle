@@ -1,0 +1,107 @@
+{
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "verified": "2026-12-15",
+  "conversion": "node scripts/prepare-forest-audio.mjs (FFmpeg 9.0)",
+  "notes": "Unmodified Freesound HQ MP3 downloads retained here. The outputs are excerpts, filtered and normalized to PCM16 WAV at 24 kHz. Loops include an extra overlap beyond the listed duration. All three bird clips are distinct calls from a single toucan recording.",
+  "sources": {
+    "bako.mp3": {
+      "title": "Bako National Park, Borneo Island, Rain Forest Ambience daytime 01.10.2013 Roland R-26 OMNI Mics.wav",
+      "author": "gladkiy",
+      "page": "https://freesound.org/people/gladkiy/sounds/333225/",
+      "download": "https://cdn.freesound.org/previews/333/333225_2364707-hq.mp3"
+    },
+    "scottish-stream.mp3": {
+      "title": "Stream 001",
+      "author": "TheWoodlandNomad",
+      "page": "https://freesound.org/people/TheWoodlandNomad/sounds/363113/",
+      "download": "https://cdn.freesound.org/previews/363/363113_6612464-hq.mp3"
+    },
+    "drops.mp3": {
+      "title": "Water Drips/drops",
+      "author": "acmkyne",
+      "page": "https://freesound.org/people/acmkyne/sounds/273331/",
+      "download": "https://cdn.freesound.org/previews/273/273331_2395329-hq.mp3"
+    },
+    "toucan.mp3": {
+      "title": "Toucan screaming in the Amazon Forest (Venezuela)",
+      "author": "felix.blume",
+      "page": "https://freesound.org/people/felix.blume/sounds/376669/",
+      "download": "https://cdn.freesound.org/previews/376/376669_1661766-hq.mp3"
+    }
+  },
+  "files": [
+    {
+      "source": "bako.mp3",
+      "sourceSha256": "669b5cc511cf9136daa6c18a45fbaffa47c77f09bb89a07e67c8744d3f5d7f07",
+      "output": "forest.wav",
+      "start": 27.1,
+      "duration": 13.31,
+      "channels": 2,
+      "rms": 0.06,
+      "overlap": 0.86,
+      "filter": "highpass=f=95,lowpass=f=2300,equalizer=f=3600:t=q:w=0.5:g=-12",
+      "outputSha256": "2509c804c4630b13cc9e272f8220cf3b98c287b01b53040b8f81f77c8e812e1e"
+    },
+    {
+      "source": "scottish-stream.mp3",
+      "sourceSha256": "14d5dae947333b2f19d60e6ddb66aa9200506cab59c1feadbeb623c3ebfbfe22",
+      "output": "stream.wav",
+      "start": 11.12,
+      "duration": 9.71,
+      "channels": 1,
+      "rms": 0.075,
+      "overlap": 0.66,
+      "filter": "highpass=f=80,lowpass=f=4900",
+      "outputSha256": "776efba9fc1e3bcf676701444263da29e5572bd185da69ac35e39d2124150d64"
+    },
+    {
+      "source": "drops.mp3",
+      "sourceSha256": "15fce325355f80f4258fefbb5b4c8d628df381ceb4fe9686049100c884120798",
+      "output": "drip.wav",
+      "start": 2.085,
+      "duration": 0.21,
+      "channels": 1,
+      "rms": 0.045,
+      "overlap": 0,
+      "filter": "highpass=f=160,lowpass=f=6600",
+      "outputSha256": "f615d6ec25973dba9bdaad14b8fe4c81af962b23c071f7097d75d1468d752e96"
+    },
+    {
+      "source": "toucan.mp3",
+      "sourceSha256": "ff1575f336b6a23ecd3f0a374d65f50269165283b4d23f3d0ebd368dbfcc2e4c",
+      "output": "bird1.wav",
+      "start": 26.2,
+      "duration": 0.33,
+      "channels": 1,
+      "rms": 0.06,
+      "overlap": 0,
+      "filter": "highpass=f=420,lowpass=f=2900",
+      "outputSha256": "3bb971ae8760fada570eaf788145fafd5b13d453031d606e4a368f72101a4876"
+    },
+    {
+      "source": "toucan.mp3",
+      "sourceSha256": "ff1575f336b6a23ecd3f0a374d65f50269165283b4d23f3d0ebd368dbfcc2e4c",
+      "output": "bird2.wav",
+      "start": 2.72,
+      "duration": 0.91,
+      "channels": 1,
+      "rms": 0.06,
+      "overlap": 0,
+      "filter": "highpass=f=420,lowpass=f=2900",
+      "outputSha256": "10852d4f4048645650c2ec809d3209694467d81e6ec25be075eb70fe0e48134a"
+    },
+    {
+      "source": "toucan.mp3",
+      "sourceSha256": "ff1575f336b6a23ecd3f0a374d65f50269165283b4d23f3d0ebd368dbfcc2e4c",
+      "output": "bird3.wav",
+      "start": 16.91,
+      "duration": 1.49,
+      "channels": 1,
+      "rms": 0.06,
+      "overlap": 0,
+      "filter": "highpass=f=420,lowpass=f=2900",
+      "outputSha256": "521d38daa20926833af25bb7eb09a48fff9bc1cbebb5f6cc62047c737b235378"
+    }
+  ]
+}

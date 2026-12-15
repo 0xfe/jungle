@@ -13,6 +13,7 @@ import { CONFIG } from './config';
 import { DEFAULT_SETTINGS, normalizeSettings, type WorldSettings } from './jungle/settings';
 import { Soundscape, type AudioSettings } from './audio';
 import { WebAudioSink } from './audio/web-audio';
+import { loadFieldBank, type FieldBank, type FieldKind } from './audio/field';
 import { jungleSound } from './jungle/sound';
 import { ECO_KINDS } from './jungle/ecology';
 import { ease } from './agents';
@@ -34,6 +35,12 @@ console.info(`Starting Infinite Jungle · v${__BUILD_INFO__.version}\n${reposito
 const params = new URLSearchParams(location.search);
 // The study holds the camera while the world continues after Play.
 const streamStudy = params.get('study') === 'stream';
+// A/B listening at a fixed camera. The ordinary world uses the complete spatial mix.
+const mix = params.get('mix');
+const spatial = mix !== 'original' && mix !== 'm1';
+const enhanced = spatial && mix !== 'spacing';
+declare const __FIELD_AUDIO__: Partial<Record<FieldKind, string>>;
+const field: FieldBank | undefined = enhanced ? {} : undefined;
 // Choose entropy once at the browser boundary. World generation stays deterministic.
 const initialSeed = startupSeed(params.get('seed'), () => CONFIG.startup.randomizeSeed
   ? crypto.getRandomValues(new Uint32Array(1))[0]!
@@ -43,7 +50,9 @@ let world = new InfiniteWorld(initialSeed,CONFIG.startup.habitat,undefined,setti
 const recordings:Partial<Record<'elephant'|'tiger',SoundBuffer>>={};
 /** Loading and explicit playback are separate: no motion or audio before Play. */
 let audioReady=false, started=false;
-const audioSettings:AudioSettings={...CONFIG.audio.levels},soundscape=new Soundscape(CONFIG.audio),audio=new WebAudioSink(undefined,{...CONFIG.audio,recordings});
+const audioSettings: AudioSettings = { ...CONFIG.audio.levels };
+const soundscape = new Soundscape({ ...CONFIG.audio, spatial: enhanced ? CONFIG.audio.spatial : undefined });
+const audio = new WebAudioSink(undefined, { ...CONFIG.audio, recordings, field });
 const mobile=mobileDevice(navigator.userAgent,navigator.maxTouchPoints,matchMedia('(pointer: coarse)').matches);
 let soundEnabled=CONFIG.audio.enabled&&(!mobile||CONFIG.audio.mobileEnabled),audioElapsed=0,lastAudioState='off';
 const origin = streamStudy ? world.riverLandmark() : world.origin;
@@ -196,7 +205,8 @@ for(const [key,label] of [['master','Master volume'],['ambience','Environment vo
 function updateAudio(dt:number):void{
  if(lastAudioState!==audio.state){lastAudioState=audio.state;syncSound();}
  if(!started||(!soundEnabled&&audio.state==='off'))return;
- audio.apply(soundscape.update(jungleSound(world,view.cameraX,view.cameraY,streamStudy),dt,audioSettings,soundEnabled&&audio.state==='running'&&!paused&&!document.hidden));
+ const scene = jungleSound(world, view.cameraX, view.cameraY, streamStudy && (enhanced || mix === 'm1'), spatial);
+ audio.apply(soundscape.update(scene,dt,audioSettings,soundEnabled&&audio.state==='running'&&!paused&&!document.hidden));
 }
 function syncSound():void {
  const running=audio.state==='running';
@@ -422,13 +432,34 @@ el('play-button').onclick=()=>{
   unlockSound();syncUI();syncSound();
   canvas.focus({preventScroll:true});
 };
+/** Fetch alongside the atlas. A missing take never blocks startup or changes the planner. */
+async function preloadField(): Promise<void> {
+  if (!field || mix === 'synthesis') return;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CONFIG.audio.fieldTimeoutMs);
+  try {
+    const bank = await loadFieldBank(async kind => {
+      const url = __FIELD_AUDIO__[kind];
+      if (!url) throw new Error('Optional recording absent');
+      const response = await fetch(new URL(url, import.meta.url), { signal: controller.signal });
+      if (!response.ok) throw new Error('Optional recording unavailable');
+      return new Uint8Array(await response.arrayBuffer());
+    });
+    Object.assign(field, bank);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function start(): Promise<void> {
+  const optional = preloadField();
   const pixels = await loadAtlas();
   for(const [kind,url] of [['elephant',elephantAudioUrl],['tiger',tigerAudioUrl]] as const)if(CONFIG.audio.sounds[kind].enabled){
     const response=await fetch(new URL(url,import.meta.url));
     if(!response.ok)throw new Error(`Cannot load ${kind} recording; run npm run build`);
     recordings[kind]=decodePcmWav(new Uint8Array(await response.arrayBuffer()));
   }
+  await optional;
   audioReady=true;
   try { if ((params.get('renderer') ?? CONFIG.rendering.renderer) === 'canvas') throw new Error('Canvas requested'); renderer = new WebGLRenderer(canvas, pixels); }
   catch { freshCanvas(); renderer = new CanvasRenderer(canvas, pixels, {maxEntries:CONFIG.rendering.canvasTintEntries,maxBytes:CONFIG.rendering.canvasTintBytes}); }

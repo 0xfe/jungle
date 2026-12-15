@@ -2,6 +2,8 @@
 import { BED_KINDS, SOUND_KINDS, type AudioSink, type BedKind, type AudioKind, type SoundFrame } from './mixer';
 import { synthesize, type SoundBuffer, type SoundTuning, type SoundKind } from './synthesis';
 import { synthesizeStudy, type StudyKind } from './study';
+import { birdTake, loopPhase, streamRate, type FieldBank, type FieldKind } from './field';
+import { STREAM_SLOTS } from './spatial';
 
 /** Browser settings and optional recordings injected at the application boundary. */
 export interface WebAudioOptions {
@@ -12,6 +14,7 @@ export interface WebAudioOptions {
   environmentFade?: number;
   sounds?: Partial<Record<AudioKind, SoundTuning>>;
   recordings?: Partial<Record<AudioKind, SoundBuffer>>;
+  field?: FieldBank;
 }
 
 /** Reuse these nodes across frames. Only directional layers require a panner. */
@@ -23,14 +26,15 @@ interface Loop {
 
 /** A mono source can pan across the scene without moving the underlying stereo forest bed. */
 const STUDY_LOOPS = ['stream', 'gust'] as const;
+type LoopKey = BedKind | typeof STUDY_LOOPS[number] | number;
 
 /** No context or sound generation before the user's play gesture. */
 export class WebAudioSink implements AudioSink {
   private context?: AudioContext;
   private master?: GainNode;
   private compressor?: DynamicsCompressorNode;
-  private buffers = new Map<AudioKind | StudyKind, AudioBuffer>();
-  private beds = new Map<BedKind | typeof STUDY_LOOPS[number], Loop>();
+  private buffers = new Map<AudioKind | StudyKind | FieldKind, AudioBuffer>();
+  private beds = new Map<LoopKey, Loop>();
   private voices = new Set<AudioBufferSourceNode>();
   private last?: SoundFrame;
 
@@ -41,15 +45,15 @@ export class WebAudioSink implements AudioSink {
   get maxVoices() { return this.options.maxVoices ?? 12; }
 
   /** Copy once into the browser's native sample storage. */
-  private register(kind: AudioKind | StudyKind, pcm: SoundBuffer): void {
+  private register(kind: AudioKind | StudyKind | FieldKind, pcm: SoundBuffer): void {
     const buffer = this.context!.createBuffer(pcm.channels.length, pcm.channels[0]!.length, pcm.sampleRate);
     pcm.channels.forEach((v, i) => buffer.copyToChannel(v as Float32Array<ArrayBuffer>, i));
     this.buffers.set(kind, buffer);
   }
 
   /** Start silent to prevent clicks while the first sound frame is being planned. */
-  private startLoop(kind: BedKind | typeof STUDY_LOOPS[number], speed: number, directional: boolean): void {
-    const buffer = this.buffers.get(kind);
+  private startLoop(kind: LoopKey, speed: number, directional: boolean): void {
+    const buffer = this.buffers.get(typeof kind === 'number' ? 'stream' : kind);
     if (!buffer) return;
     const c = this.context!, source = c.createBufferSource(), gain = c.createGain();
     source.buffer = buffer;
@@ -62,7 +66,8 @@ export class WebAudioSink implements AudioSink {
       gain.connect(pan);
       pan.connect(this.master!);
     } else gain.connect(this.master!);
-    source.start();
+    const phase = this.options.field ? loopPhase(this.options.seed ?? 123, String(kind)) : 0;
+    source.start(0, phase ? phase * buffer.duration : 0);
     this.beds.set(kind, { source, gain, pan });
   }
 
@@ -88,13 +93,35 @@ export class WebAudioSink implements AudioSink {
       for (const kind of new Set<AudioKind>([...SOUND_KINDS, ...recordings])) {
         const tuning = this.options.sounds?.[kind];
         if (tuning?.enabled === false) continue;
-        const pcm = this.options.recordings?.[kind] ??
-          synthesize(kind as SoundKind, this.options.sampleRate, this.options.seed, tuning);
+        const pcm = (kind === 'leaves' ? this.options.field?.forest : undefined) ?? this.options.recordings?.[kind] ??
+          synthesize(kind as SoundKind, this.options.sampleRate, this.options.seed, tuning, !!this.options.field);
         this.register(kind, pcm);
+      }
+      for (const name of ['bird1', 'bird2', 'bird3'] as const) {
+        const take = this.options.field?.[name];
+        if (take && this.options.sounds?.bird?.enabled !== false) this.register(name, take);
       }
       for (const kind of BED_KINDS) this.startLoop(kind, this.options.sounds?.[kind]?.speed ?? 1, kind === 'hover');
     }
     await this.context.resume();
+  }
+
+  /** All current voices share one mono buffer. A fading voice retains its pan through handoff. */
+  private applyCurrent(frame: SoundFrame, now: number): void {
+    const water = this.options.sounds?.water;
+    if (water?.enabled === false) return;
+    if (!this.beds.has(0) && frame.spatial?.streams.some(s => s.gain > 0)) {
+      if (!this.buffers.has('stream')) this.register('stream', this.options.field?.stream ??
+        synthesizeStudy('stream', this.options.sampleRate, this.options.seed));
+      for (let i = 0; i < STREAM_SLOTS; i++) this.startLoop(i, streamRate(i) * (water?.speed ?? 1), true);
+    }
+    for (let i = 0; i < STREAM_SLOTS; i++) {
+      const loop = this.beds.get(i);
+      if (!loop) continue;
+      const next = frame.spatial?.streams[i], old = this.last?.spatial?.streams[i];
+      if (next?.gain !== old?.gain) loop.gain.gain.setTargetAtTime((next?.gain ?? 0) * (water?.gain ?? 1), now, .06);
+      if (next?.pan !== old?.pan) loop.pan!.pan.setTargetAtTime(next?.pan ?? 0, now, .06);
+    }
   }
 
   /** Allocate optional PCM only on first use. Crossfade out if a normal frame follows. */
@@ -102,9 +129,11 @@ export class WebAudioSink implements AudioSink {
     const study = frame.study;
     if (study && !this.buffers.has('drip')) {
       for (const kind of [...STUDY_LOOPS, 'drip'] as const) {
-        this.register(kind, synthesizeStudy(kind, this.options.sampleRate, this.options.seed));
+        if (kind === 'stream' && frame.spatial) continue;
+        const pcm = kind === 'gust' ? undefined : this.options.field?.[kind];
+        this.register(kind, pcm ?? synthesizeStudy(kind, this.options.sampleRate, this.options.seed));
+        if (kind !== 'drip') this.startLoop(kind, 1, true);
       }
-      for (const kind of STUDY_LOOPS) this.startLoop(kind, 1, true);
     }
     for (const kind of STUDY_LOOPS) {
       const loop = this.beds.get(kind);
@@ -138,12 +167,14 @@ export class WebAudioSink implements AudioSink {
     if (hover?.pan && this.last?.hoverPan !== frame.hoverPan) {
       hover.pan.pan.setTargetAtTime(frame.hoverPan ?? 0, now, .12);
     }
+    if (frame.spatial || this.last?.spatial) this.applyCurrent(frame, now);
     if (frame.study || this.last?.study) this.applyStudy(frame, now);
     if (c.state === 'running' && frame.master) {
       const events = frame.study?.drips.length ? [...frame.study.drips, ...frame.events] : frame.events;
       for (const event of events) {
         if (this.voices.size >= this.maxVoices) break;
-        const buffer = this.buffers.get(event.kind);
+        const take = event.kind === 'bird' ? birdTake(event.take) : undefined;
+        const buffer = (take && this.buffers.get(take)) || this.buffers.get(event.kind);
         if (!buffer) continue;
         const tuning = event.kind === 'drip' ? undefined : this.options.sounds?.[event.kind];
         const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner();

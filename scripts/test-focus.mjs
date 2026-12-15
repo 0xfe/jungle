@@ -1,0 +1,48 @@
+/** Run selected tests with Node's native runner, without preparing the atlas or building the site. */
+import { readdirSync } from 'node:fs';
+import { run } from 'node:test';
+import { spec } from 'node:test/reporters';
+
+// Keep each group independent of generated assets and exhaustive pose checks.
+const audio = [
+  'audio.test.ts', 'config.test.ts', 'recordings.test.ts', 'stream-sound.test.ts',
+  ...readdirSync('tests').filter(name => /^soundscape.*\.test\.ts$/.test(name)),
+];
+const groups = new Map([
+  ['audio', audio],
+  ['fast', [...audio, 'agents.test.ts', 'core.test.ts', 'navigation.test.ts',
+    'platform.test.ts', 'settings-terrain.test.ts']],
+]);
+
+// Never let an empty selection fall through to Node's full test discovery.
+const files = new Set();
+const patterns = [];
+let watch = false;
+for (const arg of process.argv.slice(2)) {
+  if (arg === '--watch') {
+    watch = true;
+  } else if (arg.startsWith('--test-name-pattern=')) {
+    patterns.push(arg.slice('--test-name-pattern='.length));
+  } else if (groups.has(arg)) {
+    for (const name of groups.get(arg)) files.add('tests/' + name);
+  } else if (/^(?:\.\/)?tests\/[^/]+\.test\.(?:ts|mjs)$/.test(arg)) {
+    files.add(arg.replace(/^\.\//, ''));
+  } else {
+    console.error('Unknown test selection:', arg);
+    process.exit(1);
+  }
+}
+
+if (!files.size) {
+  console.error('Select fast, audio, or one or more test files, e.g. npm run test:focus -- tests/core.test.ts');
+  process.exit(1);
+}
+
+// The CLI treats paths as glob patterns and watches the whole working tree.
+// An explicit file list confines watch mode to the selected tests and their imports.
+const results = run({
+  files: [...files], watch, concurrency: true,
+  testNamePatterns: patterns.length ? patterns : undefined,
+});
+results.on('test:fail', () => { process.exitCode = 1; });
+results.pipe(spec()).pipe(process.stdout);

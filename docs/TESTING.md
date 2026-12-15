@@ -1,12 +1,53 @@
 # Testing and debugging
 
+## Choose a short feedback loop
+
+Start with the affected file or group. The focused commands use Node's test runner with `tsx`. They skip the site build, asset preparation, type checking and snapshots.
+
+```sh
+npm run test:focus -- tests/stream-sound.test.ts
+npm run test:focus -- audio
+npm run test:fast
+npm run test:watch -- audio
+npm run test:watch -- tests/core.test.ts tests/agents.test.ts
+```
+
+- **audio** covers synthesis, playback, configuration, recordings, stream sound and `tests/soundscape*.test.ts`.
+- **fast** adds core math and rendering, agents, navigation, platform and terrain settings. Both groups work without the generated atlas manifest.
+- **watch** accepts the same groups and files as **focus**. Keep it in a second terminal while editing. Node watches the selected files and their imports. Restart when adding a test file or changing assets read from disk. Stop with Ctrl+C. If native file watching is unavailable, rerun **focus** after each change.
+
+For mixed files, select cases by name. These audio checks share files with expensive animation tests. Check the output for the expected test names.
+
+```sh
+npm run test:focus -- \
+  '--test-name-pattern=recorded tiger roar|spacecraft audio|sanctuary music|mobile sound|multi-tile groups' \
+  tests/megafauna.test.ts tests/spacecraft.test.ts tests/zen.test.ts tests/patches.test.ts
+```
+
+On the M1 development Mac, the headless suite took 205 seconds. One exhaustive rig test took 194 seconds, overlapping other files. The focused audio group ran in 0.6 seconds and the fast group in 2.4 seconds before the M2 additions. Timings depend on the machine and concurrent work.
+
+## When to widen the checks
+
+| Change | During edits | Before handing off |
+| --- | --- | --- |
+| Isolated sound or input behavior | Watch the relevant group or file. | Run the related integration cases and `npm run typecheck`. Check actual playback or controls in the browser. |
+| Shared simulation or rendering | Run `test:fast` and the affected subsystem files. | Run the full check for cross-cutting changes. Review matching snapshots for visual edits. |
+| Rig, sprite or atlas pipeline | Start with a single pose or registration test. Run `npm run assets` before tests that read a changed atlas. | Run the affected exhaustive checks and inspect representative poses. Use the full check for shared baker changes. |
+| Build or deployment | Run `npm run test:focus -- tests/deployment.test.mjs`. | Run `npm run build` and `npm run build:verify`. |
+
+Keep `npm run typecheck -- --watch` running for changes to shared types. Start long seeded previews or exhaustive tests in a second terminal once their inputs settle. Work on docs or independent changes while they finish. Rerun affected checks if their inputs changed mid-run. Avoid simultaneous builds that rewrite the same assets or `dist/`. Run benchmarks on an otherwise idle machine.
+
+For narrow work, let CI handle unrelated art sweeps and snapshots. Reserve coverage for a separate review. Record the checks run and anything deferred. Run the full check locally before release or when the affected scope is unclear.
+
+## Full validation
+
 ```sh
 npm run check
 npm run benchmark
 npm run assets:preview
 ```
 
-`check` rebuilds assets, runs strict TypeScript checking, bundles the static site, runs **121 headless tests**, and writes actual RGBA-rendered PNG/JSON snapshots. It requires no browser, display, native Canvas package, GPU or generation service. CI in `.github/workflows/check.yml` runs the check on Node 22 and uploads `artifacts/`; remote CI has not been run from this workspace.
+`npm test` prepares assets and runs the complete headless suite. `npm run check` also typechecks, bundles the static site and writes RGBA-rendered PNG/JSON snapshots. It requires no browser, display, native Canvas package, GPU or generation service. CI in `.github/workflows/check.yml` runs the full check on Node 22 for pushes and pull requests and uploads `artifacts/`. Benchmarks, coverage and art previews run separately.
 
 ## Project statistics
 
@@ -18,7 +59,7 @@ Run `npm run stats` for a fresh build, the full headless suite under coverage, a
 
 Code counts cover `.ts`, `.js`, `.mjs`, `.cjs`, `.css`, `.html` and `.sh` files under `src/`, `tests/`, `scripts/` and `public/`, plus `upload.sh`. Physical and nonblank lines both include comments; these are not statement counts. Dependencies, generated assets, build output and prose are excluded. A trailing newline does not add a line.
 
-Coverage uses [c8](https://github.com/bcoe/c8) and the existing `npm test` command. All `src/**/*.ts` files, including unimported browser code and the offline baker, enter the denominator; declaration files are excluded. Tests and scripts are outside the coverage scope. Lines, statements, functions and branches are reported without imposing a pass threshold. This measures headless execution, not browser/GPU behavior or test quality. `npm run test:coverage` collects coverage alone using the current assets; run `npm run assets` first if they need rebuilding.
+Coverage uses [c8](https://github.com/bcoe/c8) and the existing `npm test` command. All `src/**/*.ts` files, including unimported browser code and the offline baker, enter the denominator. Declaration files, tests and scripts are excluded. Lines, statements, functions and branches are reported without imposing a pass threshold. This measures headless execution. Browser behavior and test quality need separate review. `npm run test:coverage` runs asset preparation and tests under coverage.
 
 Size inventories separately measure retained artwork/models/provenance (`assets/`), runtime assets (`public/assets/`) and the built deployment (`dist/`). They overlap in content and should not be added together. Sizes are logical bytes, not filesystem allocation; the deployment includes source maps but excludes its local `.build-manifest.json` receipt. JS/CSS gzip sizes are independent compression estimates, not measured network transfers. Atlas memory is width × height × 4 RGBA bytes, compared with the 64 MiB budget; frame references may share deduplicated pixels and do not imply unique allocations.
 
@@ -62,7 +103,7 @@ For a reproduction, record seed, preset, weather, camera, simulation ticks, cach
 
 ## Browser checks
 
-1. Build, serve, open http://localhost:4173. The canvas fills the screen and controls overlay its bottom. The jungle fills the viewport and drifts continuously; no finite soil border appears.
+1. Run `npm run dev`, open http://localhost:5174 and press Play. The jungle fills the viewport. The normal camera drifts and the stream study starts stationary.
 2. Open `?`. World size/rendered estimates grow with travel; resident and active counts are bounded; expired totals rise after sufficient travel. GB is labeled estimated and JS heap is separate/optional.
 3. Arrows/WASD/drag pan; Shift travels faster. N/Explore visits dryland, meadow, water and forest. Home returns to the starting forest; +/- and wheel zoom.
 4. J cycles animal habitats and briefly pauses drift. Check fawns near adults, perched/flapping birds, tree-climbing apes and solitary cats. R changes the seed. Habitat keys 1–3, weather/T, pause/resume and guide controls work. Reduced-motion preference starts paused.
@@ -71,7 +112,7 @@ For a reproduction, record seed, preset, weather, camera, simulation ticks, cach
 
 ## Validation record
 
-The current 50-test suite passed on the development Mac, including compact checkpoints and bounded long travel. A failed checkpoint-continuation test caught active state not being flushed before encoding; it was fixed and the continuation test now passes. Headless world images and browser landscape transitions were inspected. Device-specific performance measurements and limitations are in [PERFORMANCE.md](PERFORMANCE.md).
+An earlier 50-test suite passed on the development Mac, including compact checkpoints and bounded long travel. A failed checkpoint-continuation test caught active state not being flushed before encoding; it was fixed and the continuation test now passes. Headless world images and browser landscape transitions were inspected. Device-specific performance measurements and limitations are in [PERFORMANCE.md](PERFORMANCE.md).
 
 Study 05: desktop WebGL, Canvas fallback, mobile 390×844 layout and toolbar controls were exercised. The mobile WebGL check showed 60 FPS and 3.6 ms CPU p95 on this machine. The mobile guide and bottom toolbar were corrected after visual inspection. Study 04 fixed Canvas tint-cache churn. With Study 05's larger atlas and full-screen scene, Canvas initially dropped to 2 FPS on this host; compact terrain sources and DPR 1 improved the checked fallback to 28 FPS / 33.8 ms CPU p95. Dense full-screen Canvas still runs slower than WebGL. These observations are device-specific, not performance guarantees. A signed-coordinate hash collision regression also guards the procedural fields and distinct-world counters.
 

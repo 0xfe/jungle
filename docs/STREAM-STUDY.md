@@ -2,11 +2,11 @@
 
 [M1 comparison and videos](https://github.com/0xfe/jungle/issues/2) · [Immersion plan](IMMERSION.md)
 
-Run `npm run dev`, open [the first bend](http://localhost:5174/?study=stream&seed=2718&x=-99.73&y=81.34) and press **Play**. The camera stays at 140% while the world runs. Watch the outer leaf above the water for the first ten seconds. Try the same stretch muted, then listen without looking.
+Run `npm run dev`, open [the first bend](http://localhost:5174/?study=stream&seed=2718&x=-99.73&y=81.34&mix=m1) and press **Play**. The camera stays at 140% while the world runs. Watch the outer leaf above the water for the first ten seconds. Try the same stretch muted, then listen without looking.
 
-**P** toggles drift. **Home** returns to the study camera and stops drift. **Space** pauses everything. Reload to restart the clock. Try [a second bend](http://localhost:5174/?study=stream&seed=2718&x=-18.90&y=0.97) where the branch reaches from the other bank.
+**P** toggles drift. **Home** returns to the study camera and stops drift. **Space** pauses everything. Reload to restart the clock. Try [a second bend](http://localhost:5174/?study=stream&seed=2718&x=-18.90&y=0.97&mix=m1) where the branch reaches from the other bank.
 
-The study is opt-in. With `?study=stream` alone the world chooses a river from the startup seed. Remove the study parameter to return to normal exploration. Both modes use the same terrain and inhabitants.
+These links select the original study audio with `mix=m1`. Omit that setting to hear the [current spatial mix](AUDIO.md). The study camera is opt-in. With `?study=stream` alone the world chooses a river from the startup seed. Remove the study parameter to return to normal exploration. Both modes use the same terrain and inhabitants.
 
 At the first bend the stream is almost centered. Move left with the arrow key to hear the water on the right. Cross the channel and it shifts to the left. At three tiles each way along the x and opposite y axes, the planner's pan moves from +0.83 to −0.90 on a scale of −1 to +1.
 
