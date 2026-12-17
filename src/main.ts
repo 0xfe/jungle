@@ -1,4 +1,5 @@
 /** Browser startup, input, camera, presentation and audio lifecycle. */
+import { bindCameraPad } from './camera-pad';
 import { MeshRenderer } from './iso/three/renderer';
 import { Frame3D, groundDelta } from './iso/three/scene';
 import { orbitCamera, orbitBounds, moveOrbit } from './jungle/three/camera';
@@ -108,14 +109,28 @@ function travel(current:InfiniteView,dx:number,dy:number){
   const delta=groundDelta(camera3D(),dx,dy);
   current.cameraX+=delta.x;current.cameraY+=delta.y;
 }
-function orbit(horizontal:number,vertical:number){
+let updatePad: ReturnType<typeof bindCameraPad> | undefined;
+
+/** Reset only the orbit, leaving the chosen location, zoom and travel preference intact. */
+function resetAngle(): void {
+  travelTime = 0;
+  const delta = initialYaw - yaw;
+  targetYaw = yaw + Math.atan2(Math.sin(delta), Math.cos(delta));
+  targetPitch = initialPitch;
+  orbit(0, 0);
+}
+
+function orbit(horizontal:number,vertical:number,continuous=false){
   if(!(renderer instanceof MeshRenderer))return;
   pauseDrift();
   targetYaw+=horizontal*Math.PI/12;
   const offset=travelPose(travelTime);
   targetPitch=clamp(targetPitch+offset.pitch+vertical*Math.PI/36,25*Math.PI/180,72*Math.PI/180)-offset.pitch;
   if(reducedMotion||paused){yaw=targetYaw+offset.yaw;pitch=targetPitch+offset.pitch;}
-  announce('Camera '+Math.round((targetYaw+offset.yaw)*180/Math.PI)%360+'°, elevation '+Math.round((targetPitch+offset.pitch)*180/Math.PI)+'°');
+  // The normal audio clock follows a held turn. Avoid announcing every frame.
+  if (continuous) return;
+  const heading = (Math.round((targetYaw+offset.yaw)*180/Math.PI)%360 + 360)%360;
+  announce('Camera '+heading+'°, elevation '+Math.round((targetPitch+offset.pitch)*180/Math.PI)+'°');
   updateAudio(0);
 }
 const announce = (text: string) => { el('announcement').textContent = text; };
@@ -131,14 +146,14 @@ function keepMenuAwake():void {
 function toggleUI():void {
   uiVisible=!uiVisible;document.body.classList.toggle('ui-hidden',!uiVisible);
   document.querySelectorAll<HTMLElement>('[data-ui]').forEach(node=>{node.inert=!uiVisible;});
-  if(!uiVisible){keys.clear();if(document.activeElement instanceof HTMLElement)document.activeElement.blur();}
+  if(!uiVisible){keys.clear();if(document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-ui]'))document.activeElement.blur();}
   keepMenuAwake();
 }
 for(const type of ['pointermove','focusin','keydown','input','click'] as const)document.addEventListener(type,e=>{
-  if(e.target instanceof Element&&e.target.closest('[data-ui]'))keepMenuAwake();
+  if(e.target instanceof Element&&e.target.closest('[data-ui], #camera-pad'))keepMenuAwake();
 });
 document.addEventListener('pointerdown',e=>{
-  if(e.target instanceof Element&&e.target.closest('[data-ui]')){menuPointers.add(e.pointerId);keepMenuAwake();}
+  if(e.target instanceof Element&&e.target.closest('[data-ui], #camera-pad')){menuPointers.add(e.pointerId);keepMenuAwake();}
 },{capture:true});
 for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)document.addEventListener(type,e=>{
   if(menuPointers.delete(e.pointerId))keepMenuAwake();
@@ -439,7 +454,7 @@ window.addEventListener('keydown', e => {
   // Leave native keyboard activation of Play intact; no jungle shortcuts before it.
   if(!started){if(e.key==='Escape')e.preventDefault();return;}
   // Preserve native activation for links and the actionable guide buttons.
-  if(e.key==='Enter'&&e.target instanceof Element&&e.target.closest('#github-link, [data-command]'))return;
+  if(e.key==='Enter'&&e.target instanceof Element&&e.target.closest('#github-link, [data-command], #camera-pad'))return;
   if(e.key==='Enter'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();if(!e.repeat)toggleUI();return;}
   if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
   const key = e.key.toLowerCase();
@@ -521,6 +536,7 @@ function loop(now: number): void {
   const elapsed = last ? (now - last) / 1000 : 0;
   const playing = started || preview;
   const dt = playing && !document.hidden ? Math.min(elapsed, .1) : 0; last = now;
+  updatePad?.(dt, yaw);
   let dx = Number(keys.has('arrowright') || keys.has('d')) - Number(keys.has('arrowleft') || keys.has('a'));
   let dy = Number(keys.has('arrowdown') || keys.has('s')) - Number(keys.has('arrowup') || keys.has('w'));
   const norm = Math.hypot(dx, dy); if (norm) { dx /= norm; dy /= norm; }
@@ -620,6 +636,7 @@ el('play-button').onclick=()=>{
   if (!preview) last = 0;
   keys.clear();
   el<HTMLDialogElement>('start-screen').close();
+  if (renderer instanceof MeshRenderer) updatePad = bindCameraPad(el('camera-pad'), orbit, resetAngle);
   unlockSound();syncUI();syncSound();
   canvas.focus({preventScroll:true});
 };

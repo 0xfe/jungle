@@ -23,7 +23,7 @@ The camera travels right as soon as a normal visit loads. It turns and rises gen
 
 Try the [after-rain stream study](http://localhost:5174/?study=stream&seed=2718&x=-99.73&y=81.34) locally. Press **Play** and let the camera stay still. See [the study notes](docs/STREAM-STUDY.md) for captures and [the immersion plan](docs/IMMERSION.md) for what comes next.
 
-Open **http://localhost:5174** for the full-screen jungle. Press **Play** for sound and controls. Fixed studies and reduced-motion visits wait for Play and start with automatic travel off. **Click the jungle or press Enter / Return to show or hide the compact bottom menu.** After Play, only the mute button is visible initially, in the top right. Tap the scene on touchscreens to show or hide the menu; double-tap to show it. The GitHub icon opens the [official repository](https://github.com/0xfe/jungle) in a new tab. The menu fades after 3 seconds unused and stays visible while Settings or Help is open; `?` opens Help even while the menu is hidden. This builds assets/code and starts a local static server. It doesn't watch files: rebuild and refresh after edits. Use `PORT=8080 npm run serve` for another port.
+Open **http://localhost:5174** for the full-screen jungle. Press **Play** for sound and controls. Fixed studies and reduced-motion visits wait for Play and start with automatic travel off. **Click the jungle or press Enter / Return to show or hide the compact bottom menu.** The mute button stays at the top right. In 3D, the circular camera control at the bottom right fades after three idle seconds and returns on interaction. Tap the scene on touchscreens to show or hide the menu; double-tap to show it. The GitHub icon opens the [official repository](https://github.com/0xfe/jungle) in a new tab. The menu fades after 3 seconds unused and stays visible while Settings or Help is open; `?` opens Help even while the menu is hidden. This builds assets/code and starts a local static server. It doesn't watch files: rebuild and refresh after edits. Use `PORT=8080 npm run serve` for another port.
 
 ```sh
 npm run build          # deterministic assets, typecheck, bundle → dist/
@@ -82,6 +82,7 @@ The browser console prints a startup banner and repository link, followed by an 
 | `Space` | Pause or resume simulation and automatic travel |
 | `P` | Stop or resume the moving camera and resume automatic weather when starting travel |
 | `+` / `−` / mouse wheel / pinch | Zoom from 65% to 400% |
+| Camera circle | Tap or hold left/right to rotate and up/down to change elevation. Tap the compass to reset the angle in place. |
 | `[` / `]` | Orbit left or right in 3D |
 | `,` / `.` | Lower or raise the 3D camera |
 | `Home` / `0` | Return to the opening or requested URL camera and zoom |

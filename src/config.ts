@@ -66,7 +66,7 @@ export const CONFIG = {
     /** Zoom change per mouse-wheel event. */
     wheelZoomStep: .05,
     /** Horizontal automatic travel in CSS pixels/second. */
-    driftSpeed: 8,
+    driftSpeed: 10,
     /** Peak yaw and elevation excursions, in degrees around the chosen view. */
     driftYaw: 7,
     driftElevation: 3.8,
@@ -328,8 +328,11 @@ export const CONFIG = {
     animationBudget: { targetMs: 14, minimum: .3, responseSeconds: 1.5 },
   },
   interface: {
-    /** Seconds of unused toolbar time before fading out; open panels hold it visible. */
+    /** Idle seconds before the toolbar and camera controls fade. */
     menuIdleSeconds: 3,
+    /** Seconds before a held camera arrow turns continuously, then steps per second. */
+    orbitHoldSeconds: .32,
+    orbitStepsPerSecond: 3,
     /** Delay after moving a world slider before rebuilding the landscape, milliseconds. */
     settingsDebounceMs: 250,
     /** Time between updates to FPS and statistics text, seconds. */

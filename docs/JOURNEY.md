@@ -13,7 +13,7 @@ Run `npm run dev`, open a seed below and press **Play**. These are ordinary worl
 
 Ordinary visits begin in motion with a silent camera preview. **Play** enables controls and unlocks audio. Fixed studies, paused defaults and reduced-motion preferences keep the opening still. After Play, **P** can start travel in these views.
 
-The [travel curve](../src/jungle/three/travel.ts) moves to screen right at about eight CSS pixels per second. An 82-second sweep blends with a shorter turn. Elevation rises and falls at different intervals, with excursions bounded to 3.8° in pitch and 7° in yaw. The motion clock stops during manual navigation, pause and hidden tabs. The sprite fallback only translates.
+The [travel curve](../src/jungle/three/travel.ts) moves to screen right at about ten CSS pixels per second. An 82-second sweep blends with a shorter turn. Elevation rises and falls at different intervals, with excursions bounded to 3.8° in pitch and 7° in yaw. The motion clock stops during manual navigation, pause and hidden tabs. The sprite fallback only translates.
 
 ## Controls
 
@@ -30,7 +30,7 @@ The seeded generation origin stays fixed. The browser scores 36 nearby chunks, s
 
 Across seeds 0–99, 85 selections had water one tile away at a cardinal probe. The first search took 12.56 ms. Median and p95 search times were 6.16 and 7.71 ms, excluding world construction. Scouting adds no entries to the chunk cache.
 
-The pace comparison held seed 2718 and projection fixed at a narrow 390-pixel width. Compare frames at 0, 24, 45 and 75 seconds. The old 20 CSS px/s drift moved 480 pixels by the second frame, losing the pond. A stationary view and a full minute of stillness kept the whole opening but revealed little of the next stand. After a 24-second hold, 6, 8 and 10 CSS px/s moved 126, 168 and 210 pixels by 45 seconds before easing. **24 seconds then 8 CSS px/s** keeps the shore in view while the adjacent canopy comes into frame. The user can stop or resume at any time.
+The pace comparison held seed 2718 and projection fixed at a narrow 390-pixel width. Compare frames at 0, 24, 45 and 75 seconds. The old 20 CSS px/s drift moved 480 pixels by the second frame, losing the pond. A stationary view and a full minute of stillness kept the whole opening but revealed little of the next stand. After a 24-second hold, 6, 8 and 10 CSS px/s moved 126, 168 and 210 pixels by 45 seconds before easing. That study used an opening hold. The current camera starts moving immediately at about 10 CSS px/s. The user can stop or resume at any time.
 
 ## Long review
 

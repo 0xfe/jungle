@@ -81,6 +81,23 @@
         <p id="location-info" class="settings-note"></p><div class="stats"><div><strong id="fps">—</strong><span>FPS</span></div><div><strong id="draws">—</strong><span>QUADS</span></div><div><strong id="renderer">—</strong><span>RENDERER</span></div><div><strong id="cpu">—</strong><span>CPU MS P95</span></div><div><strong id="stream-cpu">—</strong><span>STREAM MS P95</span></div><div><strong id="sim-cpu">—</strong><span>SIM MS P95</span></div><div><strong id="compose-cpu">—</strong><span>COMPOSE MS P95</span></div><div><strong id="render-cpu">—</strong><span>SUBMIT MS P95</span></div><div><strong id="world-size">—</strong><span>WORLD SIZE ≈</span></div><div><strong id="rendered-unique">—</strong><span>RENDERED ≈</span></div><div><strong id="resident">—</strong><span>IN MEMORY</span></div><div><strong id="active-tiles">—</strong><span>ACTIVE TILES</span></div><div><strong id="visible-tiles">—</strong><span>VISIBLE TILES</span></div><div><strong id="generated">—</strong><span>GENERATED TOTAL</span></div><div><strong id="expired">—</strong><span>EXPIRED TOTAL</span></div><div><strong id="animals">—</strong><span>ANIMALS</span></div><div><strong id="herds">—</strong><span>DEER HERDS</span></div><div><strong id="agents">—</strong><span>ACTIVE AGENTS</span></div><div><strong id="memory">—</strong><span>GB ESTIMATED</span></div><div><strong id="heap">—</strong><span>JS HEAP GB</span></div><div><strong id="cache-memory">—</strong><span>CACHE MiB / CAP</span></div></div><p class="stats-note">World size and rendered counts estimate distinct tiles. Generated and expired totals include revisits. Memory is an estimate of managed resources, not total browser RAM; JS heap is optional.</p>
       </aside>
     </section>
+    <div id="camera-pad" class="camera-pad" data-orbit hidden role="group" aria-label="Camera angle">
+      <button type="button" data-direction="up" aria-label="Raise camera" title="Raise camera (.)">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+      </button>
+      <button type="button" data-direction="left" aria-label="Rotate left" title="Rotate left ([)">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 13a8 8 0 0 1 14 4M5 6v7h7"/></svg>
+      </button>
+      <button type="button" data-direction="right" aria-label="Rotate right" title="Rotate right (])">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 13A8 8 0 0 0 5 17m14-11v7h-7"/></svg>
+      </button>
+      <button type="button" data-direction="down" aria-label="Lower camera" title="Lower camera (,)">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <button type="button" class="camera-reset" aria-label="Reset camera angle" title="Reset camera angle">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="#ecffc1" d="m12 1 5 11-5-1.6L7 12Z"/><path fill="#a3cead" d="m12 23 5-11-5 1.6L7 12Z"/></svg>
+      </button>
+    </div>
     <section class="control-bar" data-ui aria-label="Scene controls">
       <button id="settings-button" aria-expanded="false" aria-controls="settings"><span aria-hidden="true">⚙</span> Settings</button>
       <button id="pause" aria-pressed="false" title="Pause everything (Space)"><span id="pause-icon" aria-hidden="true">Ⅱ</span><span id="pause-label">Pause</span></button>

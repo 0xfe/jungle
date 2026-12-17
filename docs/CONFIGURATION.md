@@ -23,7 +23,7 @@ Edit **[`src/config.ts`](../src/config.ts)**, run `npm run build`, then refresh 
 
 A URL seed/position override still takes precedence, and `?renderer=canvas` can force Canvas. Sliders and keyboard controls override defaults for the current page only. Resetting world settings restores `CONFIG.world.settings`. Home restores the requested coordinates and zoom, or the chosen opening and default zoom. Reduced motion keeps automatic travel off on Home. `camera.driftResumeSeconds` defaults to 3: navigation delays drift without overriding P or Pause. Pinch zoom shares the same zoom bounds as buttons and the wheel. The config is build-time source, not a live settings store.
 
-The [opening search](JOURNEY.md) checks at most `(2 × searchRadius)²` chunks and inspects `searchLimit` plant layouts. The defaults are 3 and 3. Either can be zero to use the original landmark. `camera.driftSpeed` averages 8 CSS pixels per second. `driftYaw` and `driftElevation` are in degrees and `driftPeriod` is the primary sweep in seconds.
+The [opening search](JOURNEY.md) checks at most `(2 × searchRadius)²` chunks and inspects `searchLimit` plant layouts. The defaults are 3 and 3. Either can be zero to use the original landmark. `camera.driftSpeed` averages 10 CSS pixels per second. `driftYaw` and `driftElevation` are in degrees and `driftPeriod` is the primary sweep in seconds.
 
 `startup.quietVisit` defaults to false. `?quiet=1` requests a quiet visit from the first frame. `?quiet=0` explicitly disables it. **Q** changes the preference for this page. A requested spacecraft or volcano is visible until Home, another visit or travel beyond `camera.visitRadius` (8 tiles). The simulation, generation sliders and local sanctuary music are unchanged.
 
